@@ -324,7 +324,7 @@
     var v = lsGet(CFG.outbox.storageKey, null);
     return Array.isArray(v) ? v : [];
   }
-  function writeOutbox(ops) { return lsSet(CFG.outbox.storageKey, ops.slice(0, CFG.outbox.maxOps)); }
+  function writeOutbox(ops) { return lsSet(CFG.outbox.storageKey, ops); }
 
   /**
    * Кладёт операцию в очередь. Синхронно и надёжно — возвращает true, только если
@@ -333,17 +333,32 @@
    * Операции для одной и той же сущности схлопываются: при автосохранении важно
    * последнее состояние, а не каждое нажатие клавиши.
    */
-  function enqueue(kind, op, id, payload) {
-    var ops = readOutbox().filter(function (x) {
-      return !(x.kind === kind && x.entityId === id && x.state !== 'sending');
-    });
+  function enqueue(kind, op, id, payload, edits) {
+    const all = readOutbox();
+    const replaced = all.filter(x => x.kind === kind && x.entityId === id && x.state !== 'sending');
+    const ops = all.filter(x => !replaced.includes(x));
+    if (ops.length >= CFG.outbox.maxOps) {
+      setStatus('error', 'Очередь сохранения заполнена. Подключитесь к сети и повторите.');
+      return false;
+    }
+    // Пока новый заказ не отправлен, правки должны остаться частью его создания.
+    if (edits && replaced.length) {
+      if (replaced.some(x => !x.edits)) {
+        edits = null;
+        op = replaced[0].op === 'update' ? 'update' : 'upsert';
+      } else {
+        edits.fields = [...new Set(replaced.flatMap(x => x.edits.fields).concat(edits.fields))];
+        edits.log = replaced.flatMap(x => x.edits.log).concat(edits.log).slice(-MAX_LOG);
+      }
+    }
     ops.push({
       opId: kind + ':' + id + ':' + Date.now() + ':' + Math.floor(Math.random() * 1000),
-      kind: kind, op: op, entityId: id, payload: payload,
+      kind: kind, op: op, entityId: id, payload: payload, edits: edits || null,
       createdAt: nowIso(), tries: 0, nextAttemptAt: 0, lastError: null, state: 'pending'
     });
     var ok = writeOutbox(ops);
-    emit();
+    if (ok) emit();
+    else setStatus('error', 'Не удалось записать изменения. Освободите место в браузере и повторите.');
     return ok;
   }
 
@@ -371,6 +386,61 @@
   }
 
   // ── Отправка очереди ─────────────────────────────────────────────────────────────────────
+  function remapChecklist(wh, before, after) {
+    if (!wh || !wh.checklist) return wh;
+    // Старые чек-листы используют номера строк. Переносим отметку только
+    // при однозначном совпадении изделия и его количества.
+    const key = item => JSON.stringify([item.stockId || '', item.name, item.category, item.catalogVariant || '', item.partnerId || '', item.qty]);
+    const oldKeys = before.map(key), newKeys = after.map(key);
+    if (JSON.stringify(oldKeys) === JSON.stringify(newKeys)) return wh;
+    const checklist = {};
+    newKeys.forEach((value, i) => {
+      const old = oldKeys.indexOf(value);
+      if (old >= 0 && old === oldKeys.lastIndexOf(value) && i === newKeys.lastIndexOf(value) && wh.checklist[old]) checklist[i] = true;
+    });
+    return Object.assign({}, wh, { checklist });
+  }
+
+  function applyOrderEdits(current, entry) {
+    const order = {...current};
+    const fields = entry.edits.fields;
+    for (const key of fields) order[key] = entry.payload[key];
+    if (fields.includes('items') || fields.includes('wh')) {
+      const checklistItems = fields.includes('wh') ? entry.payload.items : current.items;
+      order.wh = remapChecklist(order.wh, checklistItems, order.items);
+    }
+    const signature = x => JSON.stringify([x.at, x.user, x.field, x.label, x.from, x.to]);
+    const known = new Set(current.changeLog.map(signature));
+    const additions = entry.edits.log.filter(x => !known.has(signature(x)));
+    if (additions.length) order.changeLog = current.changeLog.concat(additions).slice(-MAX_LOG);
+    return order;
+  }
+
+  // Объединяем правки разных полей и дополняем журнал. Проверка версии
+  // защищает промежуток между чтением и записью, в том числе при повторе.
+  async function sendOrderEdits(db, entry) {
+    const id = entry.entityId;
+    const latest = await db.from('orders').select('*').eq('id', id).maybeSingle();
+    if (latest.error) throw new Error(latest.error.message);
+    if (!latest.data) throw new Error('Заказ удалён или недоступен');
+    const current = normalizeOrder(latest.data);
+    const next = applyOrderEdits(current, entry);
+    const row = orderToRow(next);
+    const patch = {};
+    for (const field of entry.edits.fields) patch[ORDER_COLUMN_MAP[field]] = row[ORDER_COLUMN_MAP[field]];
+    if (next.wh !== current.wh) patch.wh = next.wh;
+    if (next.changeLog !== current.changeLog) patch.change_log = next.changeLog;
+    const values = filterToExistingColumns('orders', patch);
+    if (!Object.keys(values).length) return;
+    if ('updated_at' in latest.data) values.updated_at = nowIso();
+    let query = db.from('orders').update(values).eq('id', id);
+    if ('updated_at' in latest.data) query = latest.data.updated_at == null ?
+      query.is('updated_at', null) : query.eq('updated_at', latest.data.updated_at);
+    const result = await query.select('id');
+    if (result.error) throw new Error(result.error.message);
+    if (!result.data?.length) throw new Error('Заказ изменился. Повторяем сохранение.');
+  }
+
   async function sendOp(entry) {
     var s = sb();
     if (!s) throw new Error('Supabase не настроен (нет URL или ключа)');
@@ -382,6 +452,7 @@
         return true; // удаление уже удалённой строки — тоже успех (идемпотентно)
       }
       await loadColumns('orders');
+      if (entry.edits) return sendOrderEdits(s, entry);
       var row = filterToExistingColumns('orders', orderToRow(entry.payload));
       // Складской допуск: только UPDATE существующей строки (см. saveOrder)
       if (entry.op === 'update') {
@@ -444,9 +515,12 @@
     setStatus('saving');
     var failed = null;
     try {
+      const blocked = new Set();
       for (var i = 0; i < ops.length; i++) {
         var entry = ops[i];
-        if (!opts.force && entry.nextAttemptAt && Date.now() < entry.nextAttemptAt) continue;
+        const key = entry.kind + ':' + entry.entityId;
+        if (blocked.has(key) || !readOutbox().some(x => x.opId === entry.opId)) continue;
+        if (!opts.force && entry.nextAttemptAt && Date.now() < entry.nextAttemptAt) { blocked.add(key); continue; }
         updateOp(entry.opId, { state: 'sending' });
         try {
           await sendOp(entry);
@@ -458,6 +532,7 @@
             nextAttemptAt: Date.now() + backoffMs(tries),
             lastError: e && e.message ? e.message : String(e)
           });
+          blocked.add(key);
           failed = e;
         }
       }
@@ -492,6 +567,10 @@
     order.updatedAt = nowIso();
 
     var prev = opts.previous ? normalizeOrder(opts.previous) : null;
+    const fields = prev ? Object.keys(ORDER_COLUMN_MAP).filter(key =>
+      !['id','createdAt','updatedAt','changeLog'].includes(key) &&
+      JSON.stringify(prev[key]) !== JSON.stringify(order[key])) : [];
+    if (prev && fields.includes('items')) order.wh = remapChecklist(order.wh, prev.items, order.items);
     var changes = buildChangeLog(prev, order, opts.user);
     // Явные записи журнала (складские события: собрано, выдано, возврат, комментарий)
     if (Array.isArray(opts.extraLog) && opts.extraLog.length) changes = changes.concat(opts.extraLog);
@@ -501,19 +580,18 @@
 
     // updateOnly — для складского допуска: RLS разрешает ему только UPDATE,
     // а upsert (INSERT … ON CONFLICT) сервер отклонил бы целиком.
-    var stored = enqueue('order', opts.updateOnly ? 'update' : 'upsert', order.id, order);
-    updateOrdersCache(order);
+    var stored = enqueue('order', opts.updateOnly ? 'update' : 'upsert', order.id, order, prev ? {fields, log: changes} : null);
     if (!stored) {
-      setStatus('error', 'Не удалось записать в локальное хранилище (переполнен localStorage)');
       return { id: order.id, order: order, queued: false };
     }
+    updateOrdersCache(order);
     scheduleFlush(0);
     return { id: order.id, order: order, queued: true };
   }
 
   function deleteOrder(id) {
     if (!id) return { queued: false };
-    enqueue('order', 'delete', id, { id: id });
+    if (!enqueue('order', 'delete', id, { id: id })) return { queued: false };
     removeFromOrdersCache(id);
     scheduleFlush(0);
     return { queued: true };
@@ -522,13 +600,13 @@
   function saveClient(input) {
     var c = normalizeClient(input);
     if (!c.id) c.id = 'CL' + Date.now() + Math.floor(Math.random() * 900 + 100);
-    enqueue('client', 'upsert', c.id, c);
+    if (!enqueue('client', 'upsert', c.id, c)) return { id: c.id, client: c, queued: false };
     scheduleFlush(0);
     return { id: c.id, client: c, queued: true };
   }
   function deleteClient(id) {
     if (!id) return { queued: false };
-    enqueue('client', 'delete', id, { id: id });
+    if (!enqueue('client', 'delete', id, { id: id })) return { queued: false };
     scheduleFlush(0);
     return { queued: true };
   }
@@ -610,6 +688,7 @@
     readOutbox().forEach(function (entry) {
       if (entry.kind !== 'order') return;
       if (entry.op === 'delete') delete byId[entry.entityId];
+      else if (entry.edits && byId[entry.entityId]) byId[entry.entityId] = applyOrderEdits(normalizeOrder(byId[entry.entityId]), entry);
       else byId[entry.entityId] = normalizeOrder(entry.payload);
     });
     return Object.keys(byId).map(function (k) { return byId[k]; });

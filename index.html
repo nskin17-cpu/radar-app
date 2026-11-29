@@ -982,7 +982,7 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
       <div class="input-group"><label class="input-label">Залог ₽</label><input type="number" id="crmDeposit" inputmode="numeric" min="0"></div>
     </div>
     <div class="crm-grid-2" style="margin-top:8px">
-      <div class="input-group"><label class="input-label">Статус залога</label><select id="crmDepositStatus" onchange="crmSyncDepositUI()"><option value="pending">Ожидается</option><option value="deposited">Залог внесён</option><option value="returned">Вернули</option><option value="returned_comp">Вернули с компенсацией</option></select></div>
+      <div class="input-group"><label class="input-label">Статус залога</label><select id="crmDepositStatus" onchange="crmSyncDepositUI(true)"><option value="pending">Ожидается</option><option value="deposited">Залог внесён</option><option value="returned">Вернули</option><option value="returned_comp">Вернули с компенсацией</option></select></div>
     </div>
     <div id="crmCompensationFields" style="display:none;margin-top:8px">
       <div class="crm-grid-2">
@@ -1119,19 +1119,19 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
 <!-- Порядок важен: конфигурация -> расчёты -> документы -> хранилище -> шлюз -> приложение -->
 <script src="radar-config.js?v=20261128-branches"></script>
 <script src="radar-offline.js?v=20261128-ios-1"></script>
-<script src="radar-pricing.js?v=20261128-catalog"></script>
+<script src="radar-pricing.js?v=20261129-orders"></script>
 <script src="doc-assets/product-photos.js?v=20261128-catalog" defer></script>
-<script src="radar-docs.js?v=20261128-doc-client"></script>
+<script src="radar-docs.js?v=20261129-orders"></script>
 <script>
   if (window.RadarDocs?.COMPANY.wordmark) {
     document.querySelectorAll('.crm-wordmark').forEach(el => { el.innerHTML = RadarDocs.COMPANY.wordmark; });
   }
 </script>
 <script src="supabase.js?v=20260912-3"></script>
-<script src="radar-store.js?v=20261128-branches"></script>
-<script src="radar-gateway.js?v=20260912-3"></script>
+<script src="radar-store.js?v=20261129-orders"></script>
+<script src="radar-gateway.js?v=20261129-orders"></script>
 <script src="radar.js?v=20261128-pull"></script>
-<script src="crm.js?v=20261128-doc-client"></script>
+<script src="crm.js?v=20261129-orders"></script>
 <script src="radar-partners.js?v=20260912-3"></script>
 <script src="radar-partners-ui.js?v=20260912-3"></script>
 <script src="radar-warehouse.js?v=20261128-branches"></script>

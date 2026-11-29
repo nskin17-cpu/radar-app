@@ -195,6 +195,11 @@ function testPricing(){
   const estNo=P.calcEstimate({items,discount:20,deliveryType:'delivery',deliveryZone:'city',
     deliveryCost:7200,setupCost:2150,extraChargeAmount:0,paymentStatus:'confirmed',paidAmount:0},pricing,false);
   eq('смета без скидки — полная цена',estNo.items[0].unitPrice,720);
+  const fractional=P.calcEstimate({items:[{name:'Бокал',price:185,qty:10}],discount:25},{},true);
+  eq('цена одной единицы сохраняет копейки',fractional.items[0].unitPrice,138.75);
+  eq('скидка в строке совпадает с итогом заказа',fractional.items[0].unitTotal,fractional.itemsTotal);
+  const split=P.calcEstimate({items:[{price:185,qty:1},{price:185,qty:9}],discount:25},{},true);
+  eq('распределённая между строками скидка сходится с итогом',split.items.reduce((n,i)=>n+i.unitTotal,0),1387);
 }
 
 // ── 1b. Собственный заказ партнёра ───────────────────────────────────────────
@@ -349,6 +354,32 @@ function testOutbox(){
   check('удаление вытесняет запись',S.applyPendingOps([{id:TEST_ID+'-q'}]).every(x=>x.id!==TEST_ID+'-q'));
   S.clearOutbox();
   eq('очередь очищена',S.pendingCount(),0);
+
+  const order=S.normalizeOrder({id:TEST_ID+'-merge',deliveryAddress:'Старый адрес',items:[{name:'Стул',qty:1},{name:'Стол',qty:1}],wh:{checklist:{0:true}}});
+  const saved=S.saveOrder({...order,items:order.items.slice(1)},{previous:order}).order;
+  eq('оставшийся стол требует сборки',Object.keys(saved.wh.checklist).length,0);
+  S.saveOrder({...saved,comment:'От менеджера'},{previous:saved});
+  const combined=S.applyPendingOps([{...order,deliveryAddress:'Новый адрес'}])[0];
+  eq('свежий адрес сохраняется при наложении ожидающих отправки правок',combined.deliveryAddress,'Новый адрес');
+  eq('две правки состава и комментария остаются в очереди',combined.items[0].name+' '+combined.comment,'Стол От менеджера');
+  eq('старая отметка сборки не возвращается после обновления',Object.keys(combined.wh.checklist).length,0);
+  S.clearOutbox();
+
+  const queueKey=RadarConfig.outbox.storageKey;
+  const limit=RadarConfig.outbox.maxOps;
+  localStorage.setItem(queueKey,JSON.stringify(Array.from({length:limit},(_,i)=>({entityId:'test-'+i,kind:'order',state:'pending'}))));
+  eq('переполненная очередь отклоняет новую запись',S.saveOrder(order).queued,false);
+  eq('предыдущие операции остаются в очереди',S.pendingCount(),limit);
+  S.clearOutbox();
+  const write=Storage.prototype.setItem;
+  try{
+    Storage.prototype.setItem=function(key,value){
+      if(key===queueKey)throw new Error('Тест заполненного хранилища');
+      return write.call(this,key,value);
+    };
+    eq('удаление сообщает об отказе локальной записи',S.deleteOrder(order.id).queued,false);
+  }finally{Storage.prototype.setItem=write}
+  S.clearOutbox();
 }
 
 // ── 4b. Доска склада «Выдача заказов» ────────────────────────────────────────

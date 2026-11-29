@@ -214,14 +214,28 @@
       if (order.orderAmountManual != null) base.manual.orderAmount = order.orderAmountManual;
     }
     var r = calcOrder(base);
-    r.items = r.items.map(function (i) {
-      var unit = withDiscount && r.discountPct > 0 ? Math.round(i.price * (1 - r.discountPct / 100)) : i.price;
-      return Object.assign({}, i, { unitPrice: unit, unitTotal: money(unit * i.qty) });
-    });
+    r.items = estimateLines(r.items, r.discountPct);
     return r;
   }
 
+  // Скидку округляем по нарастающей сумме товаров так же, как в calcOrder.
+  // Разница двух соседних итогов даёт рублёвую скидку конкретной строки.
+  function estimateLines(items, discountPct) {
+    let gross = 0, discount = 0;
+    return items.map(item => {
+      const total = money(item.price * item.qty);
+      const previous = discount;
+      if (item.billable !== false) {
+        gross += total;
+        discount = money(gross * discountPct / 100);
+      }
+      const unitPrice = Math.round(item.price * (100 - discountPct)) / 100;
+      return Object.assign({}, item, { unitPrice, unitTotal: total - (discount - previous) });
+    });
+  }
+
   window.RadarPricing = {
+    estimateLines: estimateLines,
     DEFAULTS: DEFAULTS,
     mergePricing: mergePricing,
     setupRateFor: setupRateFor,

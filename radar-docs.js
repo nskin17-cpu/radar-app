@@ -225,7 +225,7 @@
       body.push([
         itemCell(i),
         { text: n(i.qty) + ' шт.', fontSize: 9.5, color: '#555555', alignment: 'right', noWrap: true },
-        { text: money(i.unitPrice), fontSize: 9.5, color: '#555555', alignment: 'right', noWrap: true },
+        { text: i.unitPrice.toLocaleString('ru-RU', {maximumFractionDigits:2}) + ' ₽', fontSize: 9.5, color: '#555555', alignment: 'right', noWrap: true },
         { text: money(i.unitTotal), fontSize: 9.5, color: INK, alignment: 'right', noWrap: true }
       ]);
     });

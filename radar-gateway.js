@@ -112,7 +112,7 @@
     },
     deleteOrder: async function (d) {
       var res = STORE.deleteOrder(str(d.id));
-      return res.queued ? ok() : fail('Не указан id заказа');
+      return res.queued ? ok() : fail(STORE.getStatus().error || 'Не указан id заказа');
     },
 
     // — клиенты —
@@ -123,15 +123,14 @@
     },
     addClient: async function (d) {
       var res = STORE.saveClient(d.client || {});
-      return ok({ id: res.id, client: res.client });
+      return res.queued ? ok({ id: res.id, client: res.client }) : fail(STORE.getStatus().error);
     },
     updateClient: async function (d) {
       var res = STORE.saveClient(d.client || {});
-      return ok({ id: res.id, client: res.client });
+      return res.queued ? ok({ id: res.id, client: res.client }) : fail(STORE.getStatus().error);
     },
     deleteClient: async function (d) {
-      STORE.deleteClient(str(d.id));
-      return ok();
+      return STORE.deleteClient(str(d.id)).queued ? ok() : fail(STORE.getStatus().error || 'Не указан клиент');
     },
     // Пересчёт больше не требует сервера — статистика считается при чтении.
     recalcClientsStats: async function () { return ok({ local: true }); },

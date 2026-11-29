@@ -130,10 +130,25 @@ function crmExtractPricingConfig(resp){
   }
   return null;
 }
-function crmSyncDepositUI(){
+function crmConfirmFullDepositReturn(status, amount){
+  return status!=='returned' || !(amount>0) ||
+    confirm('Отметить полный возврат залога и снять компенсацию '+fN(amount)+' ₽?');
+}
+function crmSyncDepositUI(fromManager=false){
   const status=document.getElementById('crmDepositStatus')?.value||'pending';
   const cf=document.getElementById('crmCompensationFields');
-  if(cf)cf.style.display=status==='returned_comp'?'block':'none';
+  const select=document.getElementById('crmDepositStatus');
+  const amount=document.getElementById('crmCompensationAmount');
+  if(fromManager && status==='returned' && Number(amount.value)>0){
+    if(!crmConfirmFullDepositReturn(status,Number(amount.value))){
+      select.value=select.dataset.previous;
+      return;
+    }
+    amount.value='0';
+    document.getElementById('crmCompensationNote').value='';
+  }
+  select.dataset.previous=status;
+  if(cf)cf.style.display=status==='returned_comp'||Number(amount.value)>0?'block':'none';
 }
 // Сохраняем составной адрес в существующем текстовом поле заказа. Старые
 // адреса без разметки сохраняются дословно, пока менеджер их не отредактирует.
@@ -295,7 +310,16 @@ function crmBindDialogInputs(){
   document.getElementById('crmBudget')?.addEventListener('input',e=>{e.target.dataset.manual='1';crmScheduleAutosave()});
   document.getElementById('crmComment')?.addEventListener('input',()=>crmSyncCommentBlock(false));
   document.getElementById('crmPaidAmount')?.addEventListener('input',()=>{crmSyncPaidAndRemaining();crmScheduleAutosave()});
-  document.getElementById('crmPayment')?.addEventListener('change',()=>{crmSyncPaidAndRemaining();crmScheduleAutosave()});
+  document.getElementById('crmPayment')?.addEventListener('change',({target})=>{
+    const paid=document.getElementById('crmPaidAmount');
+    if(target.value==='prepaid'){
+      const amount=crmPrepayment(Number(document.getElementById('crmAmount').value),Number(paid.value));
+      if(amount==null){target.value=target.dataset.previous;return}
+      paid.value=amount;
+    }
+    target.dataset.previous=target.value;
+    crmSyncPaidAndRemaining();
+  });
   // Автосохранение на любое изменение формы, включая текстовые поля и селекты.
   m.addEventListener('input',()=>crmScheduleAutosave());
   m.addEventListener('change',()=>crmScheduleAutosave());
@@ -570,6 +594,16 @@ function crmFillMonthFilterOptions(){
   if(sel.innerHTML!==html)sel.innerHTML=html;
   sel.value=crmMonthFilter===''?'':String(crmMonthFilter);
 }
+function crmPrepayment(total,paid){
+  if(paid>0 && paid<total)return paid;
+  if(!(total>0)){showToast('Сначала укажите сумму заказа','error');return null}
+  const value=prompt('Сколько клиент фактически внёс из '+fN(total)+' ₽?');
+  if(value==null)return null;
+  const amount=Number(value.trim().replace(/\s/g,'').replace(',','.'));
+  if(amount>0 && amount<total)return amount;
+  showToast('Предоплата должна быть больше нуля и меньше суммы заказа','error');
+  return null;
+}
 function crmRenderOrders(){
   const t=document.getElementById('crmOrdersTable');if(!t)return;
   crmFillYearFilterOptions();
@@ -629,12 +663,14 @@ function crmRenderOrders(){
     const o=crmOrders.find(x=>x.id===id);
     if(!o)return;
     const next={...o,...patch};
-    RadarStore.saveOrder(next,{previous:o,user:currentUser?.username});
+    const result=RadarStore.saveOrder(next,{previous:o,user:currentUser?.username});
+    if(!result.queued){showToast(RadarStore.getStatus().error,'error');crmRenderOrders();return false}
     const ix=crmOrders.findIndex(x=>x.id===id);
-    if(ix>=0)crmOrders[ix]={...next};
+    if(ix>=0)crmOrders[ix]=result.order;
     crmRenderAll();
     await RadarStore.flush({force:true});
     if(message)showToast(RadarStore.getStatus().pending>0?message+' (отправка продолжается)':message,'success');
+    return true;
   };
   // Допуск view: статусы в списке видны, но менять их нельзя
   if(!radarCanEdit('orders'))t.querySelectorAll('select').forEach(s=>s.disabled=true);
@@ -646,13 +682,23 @@ function crmRenderOrders(){
     const o=crmOrders.find(x=>x.id===id);if(!o)return;
     const patch={paymentStatus:p};
     if(crmPaidStatuses.has(p)){patch.paidAmount=Number(o.orderAmount||0);patch.remainingAmount=0}
+    if(p==='prepaid'){
+      const paid=crmPrepayment(Number(o.orderAmount),Number(o.paidAmount));
+      if(paid==null){sel.value=o.paymentStatus;return}
+      patch.paidAmount=paid;
+      patch.remainingAmount=o.orderAmount-paid;
+    }
     quickPatch(id,patch,'Оплата обновлена');
   }));
   t.querySelectorAll('[data-crm-deposit]').forEach(sel=>sel.addEventListener('change',e=>{
     const id=sel.dataset.crmDeposit,v=e.target.value;
-    sel.style.background=depositBg[v]||'';
-    quickPatch(id,{depositStatus:v},v==='returned_comp'?null:'Статус залога обновлён')
-      .then(()=>{if(v==='returned_comp')crmOpenDialog(id)});
+    const order=crmOrders.find(o=>o.id===id);
+    if(!order)return;
+    if(!crmConfirmFullDepositReturn(v,order.compensationAmount)){sel.value=order.depositStatus;return}
+    const patch={depositStatus:v};
+    if(v==='returned' && order.compensationAmount>0){patch.compensationAmount=0;patch.compensationNote=''}
+    quickPatch(id,patch,v==='returned_comp'?null:'Статус залога обновлён')
+      .then(saved=>{if(saved && v==='returned_comp')crmOpenDialog(id)});
   }))}
 function crmRenderStats(){
   const orders=crmBranchOrders();
@@ -2003,11 +2049,13 @@ function crmOpenDialog(id){
     crmAddItemRow();
   }
   crmSyncDeliveryControls();
+  document.getElementById('crmPayment').dataset.previous=document.getElementById('crmPayment').value;
   crmSyncPaidAndRemaining();
   crmCloseClientDropdown();
   crmPositionClientDropdown();
   crmRenderOrderMeta(id?crmOrders.find(x=>x.id===id):null);
   crmSyncCommentBlock(true);
+  crmFormAtLastSave=id?crmCollectOrder():null;
   crmOrderDialogInit=false;
   crmAutosaveEnabled=true;
   crmApplyOrderDialogPerms();
@@ -2497,6 +2545,7 @@ function crmGetItems(includeEmpty){
 
 let crmAutosaveTimer=null;
 let crmAutosaveEnabled=false;
+let crmFormAtLastSave=null;
 
 /**
  * Записывает текущее состояние формы. Возвращает id заказа.
@@ -2514,21 +2563,29 @@ function crmPersistOrder(opts={}){
   // дата создания — идентичность заказа, clientId — связь с карточкой клиента.
   // Без этого слияния правка менеджера (в том числе фоновое автосохранение)
   // стирала доску склада и перенумеровывала заказ текущим месяцем.
-  const order=previous?{...previous,...form}:form;
+  const order={...previous,...form};
+  if(previous && crmFormAtLastSave?.id===form.id){
+    // Если список обновился, открытая форма всё ещё показывает прежние значения.
+    for(const key of Object.keys(form)){
+      if(JSON.stringify(form[key])===JSON.stringify(crmFormAtLastSave[key]))order[key]=previous[key];
+    }
+  }
 
   // Открытие заказа не должно порождать запись: если ничего не изменилось,
   // автосохранению нечего делать.
-  if(opts.skipIfUnchanged&&previous&&!RadarStore.buildChangeLog(previous,RadarStore.normalizeOrder(order)).length){
+  if(opts.skipIfUnchanged && previous && Object.keys(form).every(key=>
+    JSON.stringify(order[key])===JSON.stringify(previous[key]))){
     return previous.id;
   }
 
   const res=RadarStore.saveOrder(order,{previous,user:currentUser?.username});
   if(!res.queued){
-    showToast('Не удалось записать заказ локально — освободите место в браузере','error');
+    showToast(RadarStore.getStatus().error,'error');
     return null;
   }
   // Локальное состояние синхронизируем сразу: список и статистика не ждут сервер.
   const saved=res.order;
+  crmFormAtLastSave={...form,id:saved.id};
   const idx=crmOrders.findIndex(o=>o.id===saved.id);
   if(idx>=0)crmOrders[idx]=saved; else crmOrders.push(saved);
   const idEl=document.getElementById('crmOrderId');
@@ -2628,7 +2685,7 @@ async function crmDeleteOrder(){
   if(!radarCanEdit('orders')){showToast('Нет прав на изменение заказов','error');return}
   const id=document.getElementById('crmOrderId').value;
   if(!id||!confirm('Удалить заказ?'))return;
-  RadarStore.deleteOrder(id);
+  if(!RadarStore.deleteOrder(id).queued){showToast(RadarStore.getStatus().error,'error');return}
   crmOrders=crmOrders.filter(o=>o.id!==id);
   crmOrderDialogDirty=false;
   crmClearDraft();
@@ -2762,7 +2819,7 @@ function crmBuildEstimateHTML(d,withDiscount){
   d={...d,items:crmDocItems(d)};
   const isMobile=window.matchMedia&&window.matchMedia('(max-width: 768px)').matches;
   const{orderId,clientName,clientPhone,companyName,startDate,endDate,deliveryType,deliveryAddress,setupCost,deliveryCost,discountPct,depositAmt,carryFloor,deliveryZone,deliveryKm,items,manualOrderAmount,manualItemsTotal,extraChargeAmount,extraChargeNote}=d;
-  const calcItemsTotal=items.reduce((s,i)=>s+(Number(i.price)*Number(i.qty)),0);
+  const calcItemsTotal=items.reduce((s,i)=>s+Math.round(Number(i.price)*Number(i.qty)),0);
   const itemsTotal=calcItemsTotal;
   const extraCharge=Number(extraChargeAmount||0);
   const discountAmt=withDiscount?Math.round(itemsTotal*discountPct/100):0;
@@ -2850,11 +2907,9 @@ function crmBuildEstimateHTML(d,withDiscount){
   const titleH=35;
   const pageH=1039;
   // Build individual item HTML rows
-  const allItemRows=items.map(i=>{
-    const unitPrice=withDiscount&&discountPct>0?Math.round(Number(i.price)*(1-discountPct/100)):Number(i.price);
-    const sum=unitPrice*Number(i.qty);
+  const allItemRows=RadarPricing.estimateLines(items,withDiscount?discountPct:0).map(i=>{
     const iDisplay=crmDocumentCaptionHTML(i);
-    return`<div style="${iRow}"><div style="${iName}">${iDisplay}</div><div style="${iDetail}">Кол-во: ${i.qty} шт. &nbsp;|&nbsp; Цена: ${crmFmtN(unitPrice)} ₽ &nbsp;|&nbsp; Сумма: ${crmFmtN(sum)} ₽</div></div>`;
+    return`<div style="${iRow}"><div style="${iName}">${iDisplay}</div><div style="${iDetail}">Кол-во: ${i.qty} шт. &nbsp;|&nbsp; Цена: ${i.unitPrice.toLocaleString('ru-RU',{maximumFractionDigits:2})} ₽ &nbsp;|&nbsp; Сумма: ${crmFmtN(i.unitTotal)} ₽</div></div>`;
   });
   if(deliveryCost>0)allItemRows.push(deliveryRow);
   if(setupCost>0)allItemRows.push(setupRow);
@@ -2968,8 +3023,20 @@ function crmWarnIfPdfNotReady(){
   }
 }
 
+function crmPrepareDocument(){
+  if(!radarCanEdit('orders'))return true;
+  if(!crmCheckAddress(true))return false;
+  const saved=crmOrders.find(o=>o.id===document.getElementById('crmOrderId').value);
+  if(saved && !crmOrderDialogDirty && saved.deliveryAddress===crmDeliveryAddress())return true;
+  if(!document.getElementById('crmClient').value.trim()){showToast('Укажите клиента','error');return false}
+  // Системное окно PDF на телефоне может приостановить таймер автосохранения.
+  if(!crmPersistOrder({silent:true,skipIfUnchanged:true}))return false;
+  clearTimeout(crmAutosaveTimer);
+  crmOrderDialogDirty=false;
+  return true;
+}
 async function crmGenerateEstimatePDF(withDiscount){
-  if(radarCanEdit('orders')&&!crmCheckAddress(true))return;
+  if(!crmPrepareDocument())return;
   crmWarnIfPdfNotReady();
   try{
     if(crmUseLegacyDocs()){
@@ -2984,7 +3051,7 @@ async function crmGenerateEstimatePDF(withDiscount){
   }catch(e){showToast('Ошибка генерации PDF: '+(e?.message||e),'error')}
 }
 async function crmGenerateActPDF(){
-  if(radarCanEdit('orders')&&!crmCheckAddress(true))return;
+  if(!crmPrepareDocument())return;
   crmWarnIfPdfNotReady();
   try{
     if(crmUseLegacyDocs()){
@@ -2998,7 +3065,7 @@ async function crmGenerateActPDF(){
   }catch(e){showToast('Ошибка генерации акта: '+(e?.message||e),'error')}
 }
 async function crmDownloadAllPDF(){
-  if(radarCanEdit('orders')&&!crmCheckAddress(true))return;
+  if(!crmPrepareDocument())return;
   crmWarnIfPdfNotReady();
   try{
     if(crmUseLegacyDocs()){
@@ -3017,7 +3084,7 @@ async function crmDownloadAllPDF(){
   }catch(e){showToast('Ошибка генерации документов: '+(e?.message||e),'error')}
 }
 async function crmSharePDF(type){
-  if(radarCanEdit('orders')&&!crmCheckAddress(true))return;
+  if(!crmPrepareDocument())return;
   crmWarnIfPdfNotReady();
   showToast('Готовим документ…','info');
   try{
@@ -3071,7 +3138,11 @@ function crmRenderDash(){
   msel.innerHTML=mLabels.map((l,m)=>`<option value="${m}">${l}</option>`).join('');msel.value=cm}
   else{ysel.value=prevYear||cy}
   const cmpSel=document.getElementById('crmCompareYear');
-  if(cmpSel){cmpSel.innerHTML=years.map(y=>`<option value="${y}">${y}</option>`).join('');if(!cmpSel.value)cmpSel.value=String(cy)}
+  if(cmpSel){
+    const selected=Number(cmpSel.value);
+    cmpSel.innerHTML=ysel.innerHTML;
+    cmpSel.value=String(years.includes(selected)?selected:cy);
+  }
   const sy=Number(ysel.value),sm=Number(msel.value);
   const mOrders=crmOrders.filter(o=>{const d=crmParseDateLocal(o.startDate);return d&&d.getMonth()===sm&&d.getFullYear()===sy});
   const yOrders=crmOrders.filter(o=>crmParseDateLocal(o.startDate)?.getFullYear()===sy);
@@ -3095,15 +3166,14 @@ function crmRenderDash(){
   if(yCompEl){
     yCompEl.textContent=yCompSum?fN(yCompSum)+'₽':'0 ₽';
     yCompEl.style.cursor=yCompSum?'pointer':'default';
-    yCompEl.onclick=yCompSum?function(){
-      const det=document.getElementById('crmCompensationDetails');
-      const tb=document.getElementById('crmCompTable');
-      if(det&&tb){
-        det.style.display=det.style.display==='none'?'block':'none';
-        tb.innerHTML=yComp.sort((a,b)=>(crmParseDateLocal(a.startDate)?.getTime()||0)-(crmParseDateLocal(b.startDate)?.getTime()||0))
-          .map(o=>`<tr><td>${o.startDate||'—'}</td><td>${esc(o.clientName||'—')}</td><td class="mono" style="color:var(--red)">${fN(Number(o.compensationAmount))}₽</td><td>${esc(o.compensationNote||'—')}</td></tr>`).join('');
-      }
-    }:null;
+    const det=document.getElementById('crmCompensationDetails');
+    const tb=document.getElementById('crmCompTable');
+    if(det&&tb){
+      if(!yCompSum)det.style.display='none';
+      yCompEl.onclick=yCompSum?()=>{det.style.display=det.style.display==='none'?'block':'none'}:null;
+      tb.innerHTML=yComp.sort((a,b)=>(crmParseDateLocal(a.startDate)?.getTime()||0)-(crmParseDateLocal(b.startDate)?.getTime()||0))
+        .map(o=>`<tr><td>${o.startDate||'—'}</td><td>${esc(o.clientName||'—')}</td><td class="mono" style="color:var(--red)">${fN(Number(o.compensationAmount))}₽</td><td>${esc(o.compensationNote||'—')}</td></tr>`).join('');
+    }
   }
   // Charts
   const monthly=Array.from({length:12},(_,m)=>({m,rev:0,cnt:0,paidCnt:0}));
