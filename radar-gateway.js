@@ -59,10 +59,10 @@
     }
     if (!known) return { order: STORE.normalizeOrder(patch), previous: null };
     var prev = STORE.normalizeOrder(known);
-    var merged = STORE.normalizeOrder(Object.assign({}, prev, patch));
-    // items приходят массивом только когда их действительно редактировали
-    if (!Array.isArray(patch.items)) merged.items = prev.items;
-    return { order: merged, previous: prev };
+    // Упаковка проверяется по итоговому составу. Частичные правки статуса
+    // могут не передавать массив изделий.
+    var merged = Object.assign({}, prev, patch, {items:Array.isArray(patch.items) ? patch.items : prev.items});
+    return { order: STORE.normalizeOrder(merged), previous: prev };
   }
 
   // ── Клиенты: статистика считается локально ───────────────────────────────────────────────

@@ -438,6 +438,7 @@ function crmRestoreDraft(d){
   document.getElementById('crmItemsList').innerHTML='';
   (f.items||[]).filter(i=>i.name).forEach(i=>crmAddItemRow(i));
   if(!(f.items||[]).filter(i=>i.name).length)crmAddItemRow();
+  crmSetPackagingFields(crmGetItems(),f.packaging||{});
   crmSyncDeliveryControls();
   crmOrderDialogInit=false;
   crmCalcTotal();
@@ -2004,6 +2005,7 @@ function crmOpenDialog(id){
     document.getElementById('crmRemaining').value=o.remainingAmount||0;
     document.getElementById('crmComment').value=o.comment;
     (o.items||[]).forEach(i=>crmAddItemRow(i));
+    crmSetPackagingFields(crmGetItems(),o.packaging||{});
     crmLegacyModeAtOpen=crmIsLegacyYearOrder();
     crmSyncLegacyMode();
     crmSyncDateRange(true);
@@ -2047,6 +2049,7 @@ function crmOpenDialog(id){
     const dcEl2=document.getElementById('crmDeliveryCost');if(dcEl2)dcEl2.dataset.manual='';
     const scEl2=document.getElementById('crmSetupCost');if(scEl2)scEl2.dataset.manual='';
     crmAddItemRow();
+    crmSetPackagingFields([], {});
   }
   crmSyncDeliveryControls();
   document.getElementById('crmPayment').dataset.previous=document.getElementById('crmPayment').value;
@@ -2297,6 +2300,8 @@ function crmAddItemRow(item={name:'',qty:'1',category:'',price:0,setup:true}){
   const setupChecked=item.setup!==false?'checked':'';
   row.innerHTML=`<select data-cat style="padding:6px 24px 6px 8px;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--radius-sm)"><option value="">Категория</option>${catOpts}</select><div class="crm-item-pick"><input type="text" data-name value="${esc(item.name||'')}" placeholder="Изделие — начните вводить" autocomplete="off" data-item-price="${initPrice}" data-item-rate="${initRate}" style="width:100%;padding:6px 8px;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--radius-sm)"><span class="pt-row-badge" data-owner-badge></span><div class="crm-item-drop" data-item-drop style="display:none"></div></div><input type="number" data-qty value="${item.qty||1}" min="1" style="padding:6px;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--radius-sm)"><label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap"><input type="checkbox" data-setup ${setupChecked} style="width:14px;height:14px;cursor:pointer;accent-color:var(--blue);flex-shrink:0">Сетап<span data-rate-display style="color:var(--blue);font-size:10px;font-weight:600">${initRate>0?' '+initRate+'₽':''}</span></label><span data-price style="font-size:11px;color:var(--text2)">${initPrice?initPrice+'₽':''}</span><span onclick="crmOrderDialogDirty=true;this.parentElement.remove();crmClearDerivedManual('items');crmCalcTotal()" style="cursor:pointer;text-align:center;color:var(--red)">✕</span>`;
   const catSel=row.querySelector('[data-cat]'),nameInp=row.querySelector('[data-name]'),qtyInp=row.querySelector('[data-qty]');
+  if(item.category && catSel.value!==item.category)catSel.add(new Option(item.category,item.category,true,true));
+  if(item.qty===0)qtyInp.value='0';
   catSel.addEventListener('change',()=>{
     // Смена категории больше не подставляет молча первое изделие: если текущее
     // в новую категорию не входит — очищаем и открываем список.
@@ -2343,6 +2348,35 @@ function crmClearDerivedManual(scope){
   else if(scope==='extra')clear(['crmAmount']);
 }
 
+function crmPackagingInputValues(){
+  const values={};
+  document.querySelectorAll('#crmPackagingFields [data-packaging]').forEach(input=>{
+    values[input.dataset.packaging]=input.value;
+  });
+  return values;
+}
+
+function crmSetPackagingFields(items, saved){
+  const grid=document.getElementById('crmPackagingFields');
+  const fields=RadarPackaging.fields(items);
+  const keys=fields.map(field=>field.key).join(' ');
+  if(saved===undefined && grid.dataset.keys===keys)return;
+  const values=saved ?? crmPackagingInputValues();
+  grid.dataset.keys=keys;
+  document.getElementById('crmPackagingBlock').hidden=fields.length===0;
+  grid.innerHTML=fields.map(({key,label})=>`
+    <div class="input-group">
+      <label class="input-label" for="crmPack-${key}">${esc(label)}, шт.</label>
+      <input id="crmPack-${key}" data-packaging="${key}" type="number" inputmode="numeric" min="0" step="1" max="9007199254740991" placeholder="0" value="${esc(String(values[key]??''))}">
+    </div>`).join('');
+}
+
+function crmValidPackaging(report){
+  const invalid=document.querySelector('#crmPackagingFields input:invalid');
+  if(invalid && report)invalid.reportValidity();
+  return !invalid;
+}
+
 /**
  * Снимок формы заказа в канонической модели.
  * Одна точка чтения DOM — её используют и расчёт, и автосохранение, и PDF,
@@ -2357,6 +2391,7 @@ function crmReadForm(){
   const it=crmManual('crmItemsTotal');   if(it!=null)manual.itemsTotal=it;
   const am=crmManual('crmAmount');       if(am!=null)manual.orderAmount=am;
   const bu=crmManual('crmBudget');       if(bu!=null)manual.budgetAmount=bu;
+  const items=crmGetItems(true);
   return{
     id:val('crmOrderId'),
     branchId:val('crmOrderBranch')||warehouse.selected,
@@ -2381,7 +2416,8 @@ function crmReadForm(){
     compensationNote:val('crmCompensationNote'),
     paidAmount:Number(val('crmPaidAmount'))||0,
     comment:val('crmComment'),
-    items:crmGetItems(true),
+    items,
+    packaging:RadarPackaging.normalize(items,crmPackagingInputValues()),
     _manual:manual
   };
 }
@@ -2426,8 +2462,9 @@ function crmCollectOrder(){
  * перезагрузка страницы для этого не нужна.
  */
 function crmCalcTotal(){
-  if(crmIsLegacyYearOrder()){crmScheduleAutosave();return}
   const form=crmReadForm();
+  crmSetPackagingFields(form.items);
+  if(crmIsLegacyYearOrder()){crmScheduleAutosave();return}
   const calc=RadarPricing.calcOrder({...form,pricing:crmPricing,manual:form._manual});
   const paint=(id,value)=>{
     const el=document.getElementById(id);
@@ -2553,6 +2590,7 @@ let crmFormAtLastSave=null;
  */
 function crmPersistOrder(opts={}){
   if(!radarCanEdit('orders'))return null;
+  if(!crmValidPackaging(!opts.silent))return null;
   const form=crmCollectOrder();
   if(!form.clientName)return null;
   const isNew=!form.id;
@@ -2710,6 +2748,7 @@ function crmFmtDateShort(s){
 function crmGetPdfOrderData(){
   const amEl=document.getElementById('crmAmount');
   const itEl=document.getElementById('crmItemsTotal');
+  const items=crmGetItems();
   return{
     orderId:document.getElementById('crmOrderId').value||'NEW',
     clientName:document.getElementById('crmClient').value||'—',
@@ -2727,7 +2766,8 @@ function crmGetPdfOrderData(){
     deliveryZone:document.getElementById('crmDeliveryZone')?.value||'city',
     deliveryKm:Number(document.getElementById('crmDeliveryKm')?.value)||0,
     companyName:document.getElementById('crmCompany').value||'',
-    items:crmGetItems(),
+    items,
+    packaging:RadarPackaging.normalize(items,crmPackagingInputValues()),
     manualOrderAmount:(amEl&&amEl.dataset.manual==='1')?Number(amEl.value)||0:null,
     manualItemsTotal:(itEl&&itEl.dataset.manual==='1')?Number(itEl.value)||0:null,
     extraChargeAmount:Number(document.getElementById('crmExtraChargeAmount')?.value||0),
@@ -2953,6 +2993,7 @@ function crmBuildEstimateHTML(d,withDiscount){
   return pages.join('');
 }
 function crmBuildActHTML(d){
+  const packaging=d.packaging?RadarPackaging.rows(d.items,d.packaging):[];
   d={...d,items:crmDocItems(d)};
   const{orderId,clientName,clientPhone,companyName,startDate,endDate,deliveryType,deliveryAddress,setupCost,depositAmt,carryFloor,deliveryZone,deliveryKm,items}=d;
   const {deliveryTitle,deliveryMeta,setupMeta,carryMeta}=crmDocServices(d);
@@ -2965,6 +3006,15 @@ function crmBuildActHTML(d){
   const aDetail='font-size:12.5px;color:#888;font-family:sans-serif';
   const aRow='padding:9px 0;border-bottom:1px solid #f0f0f0';
   const itemsRowsHTML=items.map(i=>{const aDisplay=crmDocumentCaptionHTML(i);return`<div style="${aRow}"><div style="${aName}">${aDisplay}</div><div style="${aDetail}">Получено: ${i.qty} шт. &nbsp;|&nbsp; Возвращено: ___ шт.</div></div>`}).join('');
+  const sectionHeading='font:9px sans-serif;letter-spacing:3px;text-transform:uppercase;color:#aaa;margin-bottom:8px';
+  const packingRow='display:grid;grid-template-columns:1fr 90px 130px;gap:12px;padding:4px 0;border-bottom:1px solid #eee';
+  const packagingHTML=packaging.length?`
+    <div style="font:600 12px sans-serif;margin:8px 0 16px">Всего изделий &nbsp; ${crmFmtN(items.reduce((sum,i)=>sum+Number(i.qty||0),0))} шт.</div>
+    <div style="${sectionHeading}">Упаковка к возврату</div>
+    <div style="font:11.5px sans-serif;color:#555">
+      <div style="${packingRow};font-size:10px;color:#888"><span>Вид упаковки</span><span style="text-align:right">Получено</span><span style="text-align:right">Возвращено</span></div>
+      ${packaging.map(row=>`<div style="${packingRow}"><span>${esc(row.label)}</span><span style="text-align:right">${crmFmtN(row.qty)} шт.</span><span style="text-align:right">__________ шт.</span></div>`).join('')}
+    </div>`:'';
 
   const sigLine=(label)=>`<div style="display:flex;align-items:flex-end;gap:14px;margin-bottom:32px;font-family:sans-serif;font-size:12px;color:#333">
     <span style="white-space:nowrap">${label}</span>
@@ -2987,8 +3037,9 @@ function crmBuildActHTML(d){
     <div style="${P}${PR};border-bottom:none">${ML('Залог принят',depositAmt>0?`${crmFmtN(depositAmt)} ₽`:'—')}</div>
     <div style="${PL};border-bottom:none"></div>
   </div>
-  <div style="font-size:9px;letter-spacing:3px;text-transform:uppercase;color:#aaa;font-family:sans-serif;margin-bottom:8px">Состав заказа</div>
+  <div style="${sectionHeading}">Состав заказа</div>
   <div>${itemsRowsHTML}</div>
+  ${packagingHTML}
   <div style="margin-top:40px;font-family:sans-serif;font-size:12px;color:#333">
     ${sigLine('«Получено» подтверждаю:')}
     ${sigLine('«Возвращено» подтверждаю:')}
@@ -3025,6 +3076,7 @@ function crmWarnIfPdfNotReady(){
 
 function crmPrepareDocument(){
   if(!radarCanEdit('orders'))return true;
+  if(!crmValidPackaging(true))return false;
   if(!crmCheckAddress(true))return false;
   const saved=crmOrders.find(o=>o.id===document.getElementById('crmOrderId').value);
   if(saved && !crmOrderDialogDirty && saved.deliveryAddress===crmDeliveryAddress())return true;

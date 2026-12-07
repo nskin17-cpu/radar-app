@@ -608,6 +608,14 @@
     { key: 'missing', label: 'Не вернули' }
   ];
 
+  function packagingHtml(order) {
+    const rows = RadarPackaging.rows(order.items, order.packaging);
+    if (!rows.length) return '';
+    return '<div class="modal-section">Упаковка к возврату</div>' + rows.map(row =>
+      '<div class="wh-meta-line"><span>' + esc(row.label) + '</span><strong>' +
+      row.qty + ' шт.</strong></div>').join('');
+  }
+
   window.whOpenReturn = function (id) {
     if (!guardEdit()) return;
     var o = findOrder(id); if (!o) return;
@@ -619,6 +627,7 @@
           return '<option value="' + r.key + '">' + r.label + '</option>';
         }).join('') + '</select></div>';
     }).join('') || '<div class="wh-empty">Состав заказа пуст</div>';
+    $('whReturnChecklist').insertAdjacentHTML('beforeend', packagingHtml(o));
     $('whReturnDamage').value = '';
     $('whReturnComp').value = '';
     $('whReturnCompNote').value = '';
@@ -727,6 +736,7 @@
       return '<div class="wh-check wh-check-ro">' + (checked || w.state !== 'todo' ? '✓' : '○') + ' ' +
         esc(itemName(i)) + ' ×' + esc(i.qty) + '</div>';
     }).join('') || '<div class="wh-empty">Состав не заполнен</div>';
+    $('whCardItems').insertAdjacentHTML('beforeend', packagingHtml(o));
     $('whCheckAllBtn').style.display = interactive && (o.items || []).length ? '' : 'none';
     $('whCheckAllBtn').setAttribute('onclick', 'whCheckAll(\'' + esc(o.id) + '\')');
     paintProgress(o);

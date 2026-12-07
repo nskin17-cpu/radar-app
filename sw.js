@@ -3,10 +3,10 @@
 
 const scope = self.registration.scope;
 const shellPrefix = 'radar-offline-shell:' + new URL(scope).pathname + ':';
-const shellCache = shellPrefix + '20261128-pull-icon';
+const shellCache = shellPrefix + '20261208-packaging';
 const offlinePage = new URL('offline.html', scope).href;
-const assets = ['radar-config.js?v=20261128-branches', 'radar-offline.js?v=20261128-ios-1',
-  'radar-warehouse.js?v=20261128-branches', 'offline-orders.js?v=20261128-pull',
+const assets = ['radar-packaging.js?v=20261208-packaging', 'radar-config.js?v=20261128-branches', 'radar-offline.js?v=20261128-ios-1',
+  'radar-warehouse.js?v=20261208-packaging', 'offline-orders.js?v=20261208-packaging',
   'radar-pull-refresh.js?v=20261128-pull-icon']
   .map(path => new URL(path, scope).href);
 

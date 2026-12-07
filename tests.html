@@ -32,6 +32,7 @@
            categoriesKey:'test.cats',pricingKey:'test.pricing',draftKey:'test.draft',sessionKey:'test.session'}
   }));
 </script>
+<script src="radar-packaging.js"></script>
 <script src="radar-config.js"></script>
 <script src="radar-pricing.js"></script>
 <script src="radar-partners.js"></script>
@@ -314,6 +315,23 @@ function testModel(){
   const back=S.normalizeOrder(row);
   eq('round-trip: зона',back.deliveryZone,'outside');
   eq('round-trip: км',back.deliveryKm,42);
+
+  G('Возвратная упаковка');
+  const dishes={category:'Тарелки',name:'Verde',qty:20};
+  const chair={category:'Стулья',name:'Стул Лорен с ротанговой спинкой',documentName:'Айвори',qty:12};
+  const packed=S.normalizeOrder({id:'PACK',items:[dishes,chair],packaging:{boxes:'3',lorenBackCovers:9}});
+  eq('Менеджер указывает число коробок независимо от количества тарелок',packed.packaging.boxes,3);
+  eq('После записи и чтения остаются чехлы для Лорен ротанг',S.normalizeOrder(S.orderToRow(packed)).packaging.lorenBackCovers,9);
+  eq('Для Леона подходят только сумки и общие чехлы',RadarPackaging.fields([{name:'Стул Леон',qty:12}]).map(f=>f.key).join(','),'chairBags,chairCovers');
+  eq('Чехол как отдельный товар не считается стулом',RadarPackaging.fields([{name:'Чехол на спинку Лорен',qty:1}]).length,0);
+  eq('Смена состава убирает лишние виды упаковки',RadarPackaging.rows([dishes],packed.packaging).length,1);
+  eq('Пустое количество и дробное число не печатаются',RadarPackaging.rows(packed.items,{boxes:0,chairBags:1.5}).length,0);
+  const packedCalc=RadarPricing.calcEstimate(packed,{},false);
+  const printed=(kind,doc,calc,opts)=>JSON.stringify(RadarDocs.build(kind,doc,calc,opts).content);
+  check('Акт включает выданную упаковку',printed('act',packed,packedCalc).includes('УПАКОВКА К ВОЗВРАТУ'));
+  check('Старый акт формируется без пустого блока',!printed('act',{...packed,packaging:{}},packedCalc).includes('Вид упаковки'));
+  check('Обе версии сметы исключают упаковку',[true,false].every(withDiscount=>
+    !printed('estimate',packed,packedCalc,{withDiscount}).includes('Вид упаковки')));
 
   G('3. История изменений');
   const prev=S.normalizeOrder({id:'O1',clientName:'Иван',orderAmount:1000,items:[{name:'A',qty:1,price:10}]});

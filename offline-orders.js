@@ -41,6 +41,13 @@
       items.append(node('li', check + (item.name || item.documentName || item.category || 'Изделие') + ' × ' + item.qty));
     }
     details.append(items.children.length ? items : node('p', 'Состав не заполнен'));
+    const packaging = RadarPackaging.rows(order.items, order.packaging ?? order.wh?.packaging);
+    if (packaging.length) {
+      details.append(node('strong', 'Упаковка к возврату'));
+      const list = document.createElement('ul');
+      for (const row of packaging) list.append(node('li', row.label + ' — ' + row.qty + ' шт.'));
+      details.append(list);
+    }
     if (view === 'orders' && order.comment) details.append(node('p', order.comment));
     return details;
   }

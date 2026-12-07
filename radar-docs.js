@@ -422,13 +422,21 @@
   }
 
   // ── Акт передачи ─────────────────────────────────────────────────────────────────────────
-  function buildActDoc(order, calc) {
-    var body = [[
-      { text: 'Наименование', fontSize: 7, characterSpacing: 1.2, color: '#999999' },
+  function actTableHead(firstColumn) {
+    return [
+      { text: firstColumn, fontSize: 7, characterSpacing: 1.2, color: '#999999' },
       { text: 'Получено', fontSize: 7, characterSpacing: 1.2, color: '#999999', alignment: 'right' },
       { text: 'Возвращено', fontSize: 7, characterSpacing: 1.2, color: '#999999', alignment: 'right' }
-    ]];
-    clientItems(calc).forEach(function (i) {
+    ];
+  }
+
+  function buildActDoc(order, calc) {
+    const items = clientItems(calc);
+    const packaging = order.packaging ? window.RadarPackaging.rows(order.items || calc.items, order.packaging) : [];
+    const compactLayout = { ...ITEMS_LAYOUT, paddingTop: () => 3, paddingBottom: () => 3 };
+    const widths = ['*', 70, 90];
+    const body = [actTableHead('Наименование')];
+    items.forEach(function (i) {
       body.push([
         itemCell(i),
         { text: n(i.qty) + ' шт.', fontSize: 9.5, color: '#555555', alignment: 'right', noWrap: true },
@@ -436,10 +444,29 @@
       ]);
     });
 
+    const packagingContent = [];
+    if (packaging.length) {
+      const total = items.reduce((sum, item) => sum + Number(item.qty || 0), 0);
+      packagingContent.push(
+        { text: 'Всего изделий   ' + n(total) + ' шт.', fontSize: 9, bold: true, margin: [0,5,0,0] },
+        { unbreakable: true, stack: [
+          { ...sectionTitle('Упаковка к возврату'), margin: [0,12,0,4] },
+          { table: { widths: widths.slice(), body: [
+            actTableHead('Вид упаковки'),
+            ...packaging.map(row => [
+              { text: row.label, fontSize: 8.5, color: '#555555' },
+              { text: n(row.qty) + ' шт.', fontSize: 8.5, color: '#555555', alignment: 'right' },
+              { text: '__________ шт.', fontSize: 8.5, color: '#888888', alignment: 'right' }
+            ])
+          ] }, layout: compactLayout }
+        ] }
+      );
+    }
+
     function signature(title) {
       return {
         unbreakable: true,
-        margin: [0, 0, 0, 22],
+        margin: [0, 0, 0, packaging.length ? 15 : 22],
         stack: [
           { text: title, fontSize: 9.5, color: '#333333', margin: [0, 0, 0, 12] },
           {
@@ -474,8 +501,9 @@
         headerBlock('Акт передачи', '', order.orderNumber),
         metaBlock(metaRows),
         sectionTitle('Состав заказа'),
-        { table: { headerRows: 1, dontBreakRows: true, widths: ['*', 70, 90], body: body }, layout: ITEMS_LAYOUT },
-        { margin: [0, 26, 0, 0], stack: [signature('«Получено» подтверждаю:'), signature('«Возвращено» подтверждаю:')] },
+        { table: { headerRows: 1, dontBreakRows: true, widths, body }, layout: packaging.length ? compactLayout : ITEMS_LAYOUT },
+        ...packagingContent,
+        { margin: [0, packaging.length ? 15 : 26, 0, 0], stack: [signature('«Получено» подтверждаю:'), signature('«Возвращено» подтверждаю:')] },
         {
           unbreakable: true,
           columns: [

@@ -121,6 +121,7 @@
     var items = o.items;
     if (typeof items === 'string') { try { items = JSON.parse(items); } catch (e) { items = []; } }
     if (!Array.isArray(items)) items = [];
+    items = items.map(normalizeItem);
 
     var orderAmount = num(o.orderAmount != null ? o.orderAmount : o.order_amount, 0);
     var paidRaw = o.paidAmount != null ? o.paidAmount : o.paid_amount;
@@ -136,6 +137,14 @@
     var whState = o.wh;
     if (typeof whState === 'string') { try { whState = JSON.parse(whState); } catch (e) { whState = null; } }
     if (!whState || typeof whState !== 'object' || Array.isArray(whState)) whState = null;
+    // В БД упаковка использует существующую JSON-колонку wh. В модели заказа
+    // она отдельна: отметки склада и упаковку могут менять разные сотрудники.
+    const packaging = window.RadarPackaging.normalize(items, o.packaging ?? whState?.packaging);
+    if (whState && 'packaging' in whState) {
+      whState = {...whState};
+      delete whState.packaging;
+      if (!Object.keys(whState).length) whState = null;
+    }
 
     var order = {
       id: str(o.id),
@@ -155,7 +164,8 @@
       startDate: str(o.startDate || o.start_date).slice(0, 10),
       endDate: str(o.endDate || o.end_date).slice(0, 10),
 
-      items: items.map(normalizeItem),
+      items: items,
+      packaging: packaging,
 
       deliveryType: str(o.deliveryType || o.delivery_type) || 'pickup',
       deliveryZone: str(o.deliveryZone || o.delivery_zone) || 'city',
@@ -228,7 +238,8 @@
     remainingAmount: 'remaining_amount',
     comment: 'comment',
     changeLog: 'change_log',
-    wh: 'wh'
+    wh: 'wh',
+    packaging: 'wh'
   };
 
   /** Пустые даты нельзя слать в колонку типа date — PostgREST ответит ошибкой 22007. */
@@ -237,9 +248,10 @@
   function orderToRow(order) {
     var row = {};
     Object.keys(ORDER_COLUMN_MAP).forEach(function (key) {
-      if (key === 'createdAt' || key === 'updatedAt') return;
+      if (key === 'createdAt' || key === 'updatedAt' || key === 'packaging') return;
       row[ORDER_COLUMN_MAP[key]] = order[key];
     });
+    if (order.packaging && Object.keys(order.packaging).length) row.wh = {...order.wh, packaging:order.packaging};
     row.start_date = dateOrNull(order.startDate);
     row.end_date = dateOrNull(order.endDate);
     row.updated_at = nowIso();
@@ -255,6 +267,7 @@
   function filterToExistingColumns(table, row) {
     var known = columnCache[table];
     if (table === 'orders' && row.warehouse_branch && row.warehouse_branch !== 'rostov' && known && !known.has('warehouse_branch')) throw new Error('База не поддерживает филиалы заказов');
+    if (table === 'orders' && row.wh?.packaging && known && !known.has('wh')) throw new Error('База не поддерживает сохранение упаковки заказа');
     if (!known) return row;
     var out = {};
     var dropped = [];
@@ -409,6 +422,9 @@
       const checklistItems = fields.includes('wh') ? entry.payload.items : current.items;
       order.wh = remapChecklist(order.wh, checklistItems, order.items);
     }
+    if (fields.includes('items') || fields.includes('packaging')) {
+      order.packaging = window.RadarPackaging.normalize(order.items, order.packaging);
+    }
     const signature = x => JSON.stringify([x.at, x.user, x.field, x.label, x.from, x.to]);
     const known = new Set(current.changeLog.map(signature));
     const additions = entry.edits.log.filter(x => !known.has(signature(x)));
@@ -428,7 +444,7 @@
     const row = orderToRow(next);
     const patch = {};
     for (const field of entry.edits.fields) patch[ORDER_COLUMN_MAP[field]] = row[ORDER_COLUMN_MAP[field]];
-    if (next.wh !== current.wh) patch.wh = next.wh;
+    if (next.wh !== current.wh || JSON.stringify(next.packaging) !== JSON.stringify(current.packaging)) patch.wh = row.wh;
     if (next.changeLog !== current.changeLog) patch.change_log = next.changeLog;
     const values = filterToExistingColumns('orders', patch);
     if (!Object.keys(values).length) return;
