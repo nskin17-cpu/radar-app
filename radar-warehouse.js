@@ -357,11 +357,11 @@
     var actions = '';
     if (edit) {
       if (colKey === 'todo') actions = btn('whMarkAssembled', o.id, 'Собрано ✓');
-      else if (colKey === 'assembled') actions = btn('whMarkIssued', o.id, 'Выдать →') + btnSec('whPrintAct', o.id, 'Акт');
-      else if (colKey === 'issued') actions = btn('whOpenReturn', o.id, 'Принять возврат ←') + btnSec('whPrintAct', o.id, 'Акт');
+      else if (colKey === 'assembled') actions = btn('whMarkIssued', o.id, 'Выдать →') + actButton(o.id, 'Акт');
+      else if (colKey === 'issued') actions = btn('whOpenReturn', o.id, 'Принять возврат ←') + actButton(o.id, 'Акт');
       else if (colKey === 'upcoming') actions = btnSec('whStartAssembly', o.id, 'Начать сборку →');
     } else if (colKey === 'assembled' || colKey === 'issued') {
-      actions = btnSec('whPrintAct', o.id, 'Акт');
+      actions = actButton(o.id, 'Акт');
     }
     // Денежный вопрос закрывает менеджер (нужен допуск к заказам)
     if (colKey === 'resolution' && typeof radarCanEdit === 'function' && radarCanEdit('orders')) {
@@ -399,6 +399,11 @@
 
   function btn(fn, id, label) { return '<button class="btn btn-sm" onclick="' + fn + '(\'' + esc(id) + '\')">' + label + '</button>'; }
   function btnSec(fn, id, label) { return '<button class="btn btn-sm btn-secondary" onclick="' + fn + '(\'' + esc(id) + '\')">' + label + '</button>'; }
+
+  function actButton(id, label) {
+    return '<button class="btn btn-sm btn-secondary" data-wh-act="' + esc(id) +
+      '" onclick="whPrintAct(this.dataset.whAct,this)">' + label + '</button>';
+  }
 
   // ── Перетаскивание (компьютер). На телефоне — кнопки. ──────────────────────
 
@@ -788,7 +793,7 @@
     if (col === 'resolution' && typeof radarCanEdit === 'function' && radarCanEdit('orders')) {
       acts.push(btn('whResolve', o.id, 'Вопрос закрыт ✓'));
     }
-    acts.push(btnSec('whPrintAct', o.id, 'Акт PDF'));
+    acts.push(actButton(o.id, 'Акт PDF'));
     $('whCardActions').innerHTML = acts.join('');
 
     $('whNoteInput').dataset.orderId = o.id;
@@ -811,15 +816,111 @@
 
   // ── Акт: тот же PDF, что печатают менеджеры ────────────────────────────────
 
-  window.whPrintAct = async function (id) {
-    var o = findOrder(id); if (!o) return;
+  async function downloadAct(order) {
+    const calc = RadarPricing.calcEstimate(order, pricingCfg(), false);
+    await RadarDocs.download('act', order, calc);
+    showToast('Акт сформирован', 'success');
+  }
+
+  let actPackagingOpener = null;
+
+  window.whCloseActPackaging = function () {
+    const modal = $('whActPackagingModal');
+    closeModal(modal.id);
+    // При сохранении разметка доски и открытой карточки обновляется.
+    const scope = $('whCardModal').classList.contains('active') ? $('whCardActions') : $('whBoard');
+    const opener = actPackagingOpener?.isConnected ? actPackagingOpener :
+      Array.from(scope?.querySelectorAll('[data-wh-act]') || []).find(button => button.dataset.whAct === modal.dataset.orderId);
+    opener?.focus();
+    actPackagingOpener = null;
+  };
+
+  window.whActPackagingKey = function (event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      whCloseActPackaging();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const form = event.currentTarget.querySelector('form');
+    const controls = form.querySelectorAll('button:enabled,input:enabled');
+    const first = controls[0], last = controls[controls.length - 1];
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === form)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  window.whPrintAct = async function (id, trigger) {
+    const current = findOrder(id);
+    if (!current) return;
     try {
       if (!window.RadarDocs || !RadarDocs.ready()) { showToast('Генератор PDF ещё не загрузился — обновите страницу', 'error'); return; }
-      var order = RadarStore.normalizeOrder(Object.assign({}, o));
-      var calc = RadarPricing.calcEstimate(order, pricingCfg(), false);
-      await RadarDocs.download('act', order, calc);
-      showToast('Акт сформирован', 'success');
+      const order = RadarStore.normalizeOrder(current);
+      const rows = RadarPackaging.actRows(order.items, order.packaging);
+      if (!canEdit() || !rows.length) {
+        await downloadAct(order);
+        return;
+      }
+
+      const modal = $('whActPackagingModal');
+      actPackagingOpener = trigger || document.activeElement;
+      modal.dataset.orderId = id;
+      $('whActPackagingOrder').textContent = [order.orderNumber || id, order.clientName].filter(Boolean).join(' · ');
+      $('whActPackagingFields').innerHTML = rows.map(({key, label, qty}) =>
+        '<div class="input-group"><label for="whActQty-' + key + '">' + esc(label) + ', шт.</label>' +
+        '<input id="whActQty-' + key + '" data-wh-packaging="' + key + '" type="number" inputmode="numeric" ' +
+        'min="0" max="9007199254740991" step="1" placeholder="—" value="' + (qty ?? '') + '"></div>'
+      ).join('');
+      $('whActPackagingError').textContent = '';
+      openModal(modal.id);
+      modal.querySelector('form').focus();
     } catch (e) { showToast('Ошибка акта: ' + (e && e.message || e), 'error'); }
+  };
+
+  window.whSubmitActPackaging = async function (save) {
+    const modal = $('whActPackagingModal');
+    if (!modal.classList.contains('active')) return;
+    const current = findOrder(modal.dataset.orderId);
+    const error = $('whActPackagingError');
+    error.textContent = '';
+    if (!current) { error.textContent = 'Заказ больше не доступен на доске выдачи.'; return; }
+    try {
+      let order = RadarStore.normalizeOrder(current);
+      if (save) {
+        if (!canEdit()) { error.textContent = 'Для изменения упаковки нужен доступ к редактированию выдачи.'; return; }
+        const packaging = {...order.packaging};
+        let changed = false;
+        // Пока окно открыто, коллега может изменить другие количества или состав заказа.
+        for (const {key} of RadarPackaging.fields(order.items)) {
+          const input = $('whActQty-' + key);
+          if (!input || input.value === input.defaultValue) continue;
+          if (!input.reportValidity()) return;
+          const qty = input.value === '' ? null : input.valueAsNumber;
+          if (qty === (packaging[key] ?? null)) continue;
+          if (qty === null) delete packaging[key];
+          else packaging[key] = qty;
+          changed = true;
+        }
+        if (changed) {
+          order = whSave({...order, packaging}, current, 'Уточнена упаковка к возврату');
+          if (!order) { error.textContent = 'Не удалось сохранить упаковку. Повторите попытку.'; return; }
+          if ($('whCardModal').classList.contains('active') && $('whNoteInput').dataset.orderId === order.id) {
+            whOpenCard(order.id, true);
+          }
+        }
+      }
+      whCloseActPackaging();
+      await downloadAct(order);
+    } catch (e) {
+      const message = 'Ошибка акта: ' + (e && e.message || e);
+      if (modal.classList.contains('active') && modal.dataset.orderId === current.id) error.textContent = message;
+      else showToast(message, 'error');
+    }
   };
 
   // ── Загрузка страницы ──────────────────────────────────────────────────────

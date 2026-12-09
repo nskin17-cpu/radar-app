@@ -360,6 +360,18 @@
         edits = null;
         op = replaced[0].op === 'update' ? 'update' : 'upsert';
       } else {
+        const packagingChanges = {};
+        for (const entry of replaced) {
+          if (!entry.edits.fields.includes('packaging')) continue;
+          // Старые записи очереди сохраняли целиком все применимые виды упаковки.
+          const previousChanges = entry.edits.packagingChanges ?? Object.fromEntries(
+            window.RadarPackaging.actRows(entry.payload.items, entry.payload.packaging).map(row => [row.key, row.qty])
+          );
+          Object.assign(packagingChanges, previousChanges);
+        }
+        if (Object.keys(packagingChanges).length) {
+          edits.packagingChanges = Object.assign(packagingChanges, edits.packagingChanges);
+        }
         edits.fields = [...new Set(replaced.flatMap(x => x.edits.fields).concat(edits.fields))];
         edits.log = replaced.flatMap(x => x.edits.log).concat(edits.log).slice(-MAX_LOG);
       }
@@ -423,7 +435,10 @@
       order.wh = remapChecklist(order.wh, checklistItems, order.items);
     }
     if (fields.includes('items') || fields.includes('packaging')) {
-      order.packaging = window.RadarPackaging.normalize(order.items, order.packaging);
+      const packaging = entry.edits.packagingChanges
+        ? {...current.packaging, ...entry.edits.packagingChanges}
+        : order.packaging;
+      order.packaging = window.RadarPackaging.normalize(order.items, packaging);
     }
     const signature = x => JSON.stringify([x.at, x.user, x.field, x.label, x.from, x.to]);
     const known = new Set(current.changeLog.map(signature));
@@ -596,7 +611,14 @@
 
     // updateOnly — для складского допуска: RLS разрешает ему только UPDATE,
     // а upsert (INSERT … ON CONFLICT) сервер отклонил бы целиком.
-    var stored = enqueue('order', opts.updateOnly ? 'update' : 'upsert', order.id, order, prev ? {fields, log: changes} : null);
+    const edits = prev ? {fields, log: changes} : null;
+    if (fields.includes('packaging')) {
+      edits.packagingChanges = {};
+      for (const key of Object.keys({...prev.packaging, ...order.packaging})) {
+        if (prev.packaging[key] !== order.packaging[key]) edits.packagingChanges[key] = order.packaging[key] ?? null;
+      }
+    }
+    var stored = enqueue('order', opts.updateOnly ? 'update' : 'upsert', order.id, order, edits);
     if (!stored) {
       return { id: order.id, order: order, queued: false };
     }

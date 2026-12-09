@@ -395,6 +395,16 @@ function testOutbox(){
   eq('старая отметка сборки не возвращается после обновления',Object.keys(combined.wh.checklist).length,0);
   S.clearOutbox();
 
+  const packed=S.normalizeOrder({id:TEST_ID+'-packs',items:[{name:'Стул Лорен',qty:10}],
+    packaging:{chairBags:2,chairCovers:4,lorenBackCovers:5}});
+  const zero=S.saveOrder({...packed,packaging:{...packed.packaging,chairBags:0}},{previous:packed}).order;
+  S.saveOrder({...zero,packaging:{chairBags:0,lorenBackCovers:5}},{previous:zero});
+  const latest={...packed,packaging:{...packed.packaging,lorenBackCovers:8}};
+  const merged=S.applyPendingOps([latest])[0].packaging;
+  check('После синхронизации остаются введённый ноль, очищенное поле и чехлы, изменённые другим сотрудником',
+    merged.chairBags===0 && !('chairCovers' in merged) && merged.lorenBackCovers===8);
+  S.clearOutbox();
+
   const queueKey=RadarConfig.outbox.storageKey;
   const limit=RadarConfig.outbox.maxOps;
   localStorage.setItem(queueKey,JSON.stringify(Array.from({length:limit},(_,i)=>({entityId:'test-'+i,kind:'order',state:'pending'}))));
