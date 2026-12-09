@@ -958,10 +958,10 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
     <div class="modal-section">Изделия в заказе</div>
     <div id="crmItemsList"></div>
     <button class="btn btn-sm btn-secondary" id="crmAddItemBtn" onclick="crmAddItemRow()" style="margin-top:8px">+ Добавить изделие</button>
-    <section id="crmPackagingBlock" aria-labelledby="crmPackagingTitle" hidden>
-      <div class="modal-section" id="crmPackagingTitle">Упаковка к возврату</div>
+    <details id="crmPackagingBlock" class="crm-collapse" hidden>
+      <summary><span class="crm-collapse-title">Упаковка к возврату</span></summary>
       <div id="crmPackagingFields" class="crm-grid-2"></div>
-    </section>
+    </details>
     <div class="modal-section">Стоимость услуг</div>
     <div class="crm-grid-2">
       <div class="input-group"><label class="input-label">Доставка ₽</label><input type="number" id="crmDeliveryCost" min="0" value="0" style="font-weight:600" inputmode="numeric"></div>
@@ -1121,12 +1121,12 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.10/vfs_fonts.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <!-- Порядок важен: конфигурация -> расчёты -> документы -> хранилище -> шлюз -> приложение -->
-<script src="radar-packaging.js?v=20261208-packaging"></script>
+<script src="radar-packaging.js?v=20261210-act"></script>
 <script src="radar-config.js?v=20261128-branches"></script>
 <script src="radar-offline.js?v=20261128-ios-1"></script>
 <script src="radar-pricing.js?v=20261129-orders"></script>
 <script src="doc-assets/product-photos.js?v=20261128-catalog" defer></script>
-<script src="radar-docs.js?v=20261208-packaging"></script>
+<script src="radar-docs.js?v=20261210-act"></script>
 <script>
   if (window.RadarDocs?.COMPANY.wordmark) {
     document.querySelectorAll('.crm-wordmark').forEach(el => { el.innerHTML = RadarDocs.COMPANY.wordmark; });
@@ -1136,7 +1136,7 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
 <script src="radar-store.js?v=20261208-packaging"></script>
 <script src="radar-gateway.js?v=20261208-packaging"></script>
 <script src="radar.js?v=20261128-pull"></script>
-<script src="crm.js?v=20261208-packaging"></script>
+<script src="crm.js?v=20261210-act"></script>
 <script src="radar-partners.js?v=20260912-3"></script>
 <script src="radar-partners-ui.js?v=20260912-3"></script>
 <script src="radar-warehouse.js?v=20261208-packaging"></script>

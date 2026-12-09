@@ -325,11 +325,23 @@ function testModel(){
   eq('Для Леона подходят только сумки и общие чехлы',RadarPackaging.fields([{name:'Стул Леон',qty:12}]).map(f=>f.key).join(','),'chairBags,chairCovers');
   eq('Чехол как отдельный товар не считается стулом',RadarPackaging.fields([{name:'Чехол на спинку Лорен',qty:1}]).length,0);
   eq('Смена состава убирает лишние виды упаковки',RadarPackaging.rows([dishes],packed.packaging).length,1);
-  eq('Пустое количество и дробное число не печатаются',RadarPackaging.rows(packed.items,{boxes:0,chairBags:1.5}).length,0);
+  eq('На выдаче показываем только целое положительное количество',RadarPackaging.rows(packed.items,{boxes:0,chairBags:1.5}).length,0);
   const packedCalc=RadarPricing.calcEstimate(packed,{},false);
   const printed=(kind,doc,calc,opts)=>JSON.stringify(RadarDocs.build(kind,doc,calc,opts).content);
   check('Акт включает выданную упаковку',printed('act',packed,packedCalc).includes('УПАКОВКА К ВОЗВРАТУ'));
-  check('Старый акт формируется без пустого блока',!printed('act',{...packed,packaging:{}},packedCalc).includes('Вид упаковки'));
+  const grassChair={name:'Стул Лорен травяной золотая основа',qty:100};
+  const blankAct={id:'BLANK',items:[grassChair]};
+  const chairCalc=RadarPricing.calcEstimate(blankAct,{},false);
+  const paper=printed('act',blankAct,chairCalc);
+  check('В старом заказе с Лорен есть три строки упаковки для ручного заполнения',
+    RadarPackaging.fields(blankAct.items).every(f=>paper.includes(f.label)) && !paper.includes('Транспортировочные коробки'));
+  const typed=RadarPackaging.actRows([grassChair],{chairBags:'',chairCovers:'0',lorenBackCovers:21});
+  check('Пустая графа, введённый ноль и 21 чехол различаются',typed[0].qty===null && typed[1].qty===0 && typed[2].qty===21);
+  const savedZero=S.normalizeOrder({...blankAct,packaging:{chairBags:'',chairCovers:'0'}});
+  check('Сохранение отличает ноль от незаполненного поля',savedZero.packaging.chairCovers===0 && !('chairBags' in savedZero.packaging));
+  const tablesOnly={items:[{name:'Стол',qty:1}]};
+  check('Для заказа без подходящих изделий строки упаковки отсутствуют',
+    !printed('act',tablesOnly,RadarPricing.calcEstimate(tablesOnly,{},false)).includes('Вид упаковки'));
   check('Обе версии сметы исключают упаковку',[true,false].every(withDiscount=>
     !printed('estimate',packed,packedCalc,{withDiscount}).includes('Вид упаковки')));
 

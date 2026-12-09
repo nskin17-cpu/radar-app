@@ -432,7 +432,7 @@
 
   function buildActDoc(order, calc) {
     const items = clientItems(calc);
-    const packaging = order.packaging ? window.RadarPackaging.rows(order.items || calc.items, order.packaging) : [];
+    const packaging = window.RadarPackaging.actRows(order.items || calc.items, order.packaging);
     const compactLayout = { ...ITEMS_LAYOUT, paddingTop: () => 3, paddingBottom: () => 3 };
     const widths = ['*', 70, 90];
     const body = [actTableHead('Наименование')];
@@ -455,7 +455,7 @@
             actTableHead('Вид упаковки'),
             ...packaging.map(row => [
               { text: row.label, fontSize: 8.5, color: '#555555' },
-              { text: n(row.qty) + ' шт.', fontSize: 8.5, color: '#555555', alignment: 'right' },
+              { text: (row.qty == null ? '__________' : n(row.qty)) + ' шт.', fontSize: 8.5, color: '#555555', alignment: 'right' },
               { text: '__________ шт.', fontSize: 8.5, color: '#888888', alignment: 'right' }
             ])
           ] }, layout: compactLayout }

@@ -2356,24 +2356,40 @@ function crmPackagingInputValues(){
   return values;
 }
 
+// Временные числа живут только в открытой форме. При удалении последнего
+// подходящего изделия его упаковку забываем, при правке количества — сохраняем.
+let crmPackagingDraftValues={};
 function crmSetPackagingFields(items, saved){
+  const block=document.getElementById('crmPackagingBlock');
   const grid=document.getElementById('crmPackagingFields');
   const fields=RadarPackaging.fields(items);
   const keys=fields.map(field=>field.key).join(' ');
+  if(saved!==undefined){
+    block.open=false;
+    crmPackagingDraftValues={...saved};
+  }else{
+    const values={...crmPackagingDraftValues,...crmPackagingInputValues()};
+    const namedItems=items.filter(item=>item.name).map(item=>({...item,qty:1}));
+    crmPackagingDraftValues=Object.fromEntries(RadarPackaging.fields(namedItems)
+      .filter(field=>Object.hasOwn(values,field.key))
+      .map(field=>[field.key,values[field.key]]));
+  }
   if(saved===undefined && grid.dataset.keys===keys)return;
-  const values=saved ?? crmPackagingInputValues();
   grid.dataset.keys=keys;
-  document.getElementById('crmPackagingBlock').hidden=fields.length===0;
+  block.hidden=fields.length===0;
   grid.innerHTML=fields.map(({key,label})=>`
     <div class="input-group">
       <label class="input-label" for="crmPack-${key}">${esc(label)}, шт.</label>
-      <input id="crmPack-${key}" data-packaging="${key}" type="number" inputmode="numeric" min="0" step="1" max="9007199254740991" placeholder="0" value="${esc(String(values[key]??''))}">
+      <input id="crmPack-${key}" data-packaging="${key}" type="number" inputmode="numeric" min="0" step="1" max="9007199254740991" placeholder="—" value="${esc(String(crmPackagingDraftValues[key]??''))}">
     </div>`).join('');
 }
 
 function crmValidPackaging(report){
   const invalid=document.querySelector('#crmPackagingFields input:invalid');
-  if(invalid && report)invalid.reportValidity();
+  if(invalid && report){
+    document.getElementById('crmPackagingBlock').open=true;
+    invalid.reportValidity();
+  }
   return !invalid;
 }
 
@@ -2584,6 +2600,22 @@ let crmAutosaveTimer=null;
 let crmAutosaveEnabled=false;
 let crmFormAtLastSave=null;
 
+// Пока форма открыта, состав и упаковку могут обновить на другом устройстве.
+// Менеджер правит каждый вид упаковки отдельно, в том числе очищает количество.
+function crmMergeOrderContents(form,saved){
+  if(!saved || crmFormAtLastSave?.id!==form.id)return {items:form.items,packaging:form.packaging};
+  const baseline=crmFormAtLastSave;
+  const items=JSON.stringify(form.items)===JSON.stringify(baseline.items)?saved.items:form.items;
+  const packaging={...saved.packaging};
+  for(const key of new Set([...Object.keys(baseline.packaging||{}),...Object.keys(form.packaging||{})])){
+    const qty=form.packaging?.[key];
+    if(qty===baseline.packaging?.[key])continue;
+    if(qty==null)delete packaging[key];
+    else packaging[key]=qty;
+  }
+  return {items,packaging:RadarPackaging.normalize(items,packaging)};
+}
+
 /**
  * Записывает текущее состояние формы. Возвращает id заказа.
  * silent=true — фоновое автосохранение, без тостов и закрытия окна.
@@ -2601,11 +2633,11 @@ function crmPersistOrder(opts={}){
   // дата создания — идентичность заказа, clientId — связь с карточкой клиента.
   // Без этого слияния правка менеджера (в том числе фоновое автосохранение)
   // стирала доску склада и перенумеровывала заказ текущим месяцем.
-  const order={...previous,...form};
+  const order={...previous,...form,...crmMergeOrderContents(form,previous)};
   if(previous && crmFormAtLastSave?.id===form.id){
     // Если список обновился, открытая форма всё ещё показывает прежние значения.
     for(const key of Object.keys(form)){
-      if(JSON.stringify(form[key])===JSON.stringify(crmFormAtLastSave[key]))order[key]=previous[key];
+      if(key!=='items' && key!=='packaging' && JSON.stringify(form[key])===JSON.stringify(crmFormAtLastSave[key]))order[key]=previous[key];
     }
   }
 
@@ -2748,9 +2780,12 @@ function crmFmtDateShort(s){
 function crmGetPdfOrderData(){
   const amEl=document.getElementById('crmAmount');
   const itEl=document.getElementById('crmItemsTotal');
+  const id=document.getElementById('crmOrderId').value;
   const items=crmGetItems();
+  const contents=crmMergeOrderContents({id,items,packaging:RadarPackaging.normalize(items,crmPackagingInputValues())},
+    crmOrders.find(order=>order.id===id));
   return{
-    orderId:document.getElementById('crmOrderId').value||'NEW',
+    orderId:id||'NEW',
     clientName:document.getElementById('crmClient').value||'—',
     clientPhone:document.getElementById('crmPhone').value||'',
     startDate:document.getElementById('crmStartDate').value,
@@ -2766,8 +2801,7 @@ function crmGetPdfOrderData(){
     deliveryZone:document.getElementById('crmDeliveryZone')?.value||'city',
     deliveryKm:Number(document.getElementById('crmDeliveryKm')?.value)||0,
     companyName:document.getElementById('crmCompany').value||'',
-    items,
-    packaging:RadarPackaging.normalize(items,crmPackagingInputValues()),
+    ...contents,
     manualOrderAmount:(amEl&&amEl.dataset.manual==='1')?Number(amEl.value)||0:null,
     manualItemsTotal:(itEl&&itEl.dataset.manual==='1')?Number(itEl.value)||0:null,
     extraChargeAmount:Number(document.getElementById('crmExtraChargeAmount')?.value||0),
@@ -2993,7 +3027,7 @@ function crmBuildEstimateHTML(d,withDiscount){
   return pages.join('');
 }
 function crmBuildActHTML(d){
-  const packaging=d.packaging?RadarPackaging.rows(d.items,d.packaging):[];
+  const packaging=RadarPackaging.actRows(d.items,d.packaging);
   d={...d,items:crmDocItems(d)};
   const{orderId,clientName,clientPhone,companyName,startDate,endDate,deliveryType,deliveryAddress,setupCost,depositAmt,carryFloor,deliveryZone,deliveryKm,items}=d;
   const {deliveryTitle,deliveryMeta,setupMeta,carryMeta}=crmDocServices(d);
@@ -3013,7 +3047,7 @@ function crmBuildActHTML(d){
     <div style="${sectionHeading}">Упаковка к возврату</div>
     <div style="font:11.5px sans-serif;color:#555">
       <div style="${packingRow};font-size:10px;color:#888"><span>Вид упаковки</span><span style="text-align:right">Получено</span><span style="text-align:right">Возвращено</span></div>
-      ${packaging.map(row=>`<div style="${packingRow}"><span>${esc(row.label)}</span><span style="text-align:right">${crmFmtN(row.qty)} шт.</span><span style="text-align:right">__________ шт.</span></div>`).join('')}
+      ${packaging.map(row=>`<div style="${packingRow}"><span>${esc(row.label)}</span><span style="text-align:right">${row.qty==null?'__________':crmFmtN(row.qty)} шт.</span><span style="text-align:right">__________ шт.</span></div>`).join('')}
     </div>`:'';
 
   const sigLine=(label)=>`<div style="display:flex;align-items:flex-end;gap:14px;margin-bottom:32px;font-family:sans-serif;font-size:12px;color:#333">
@@ -3056,7 +3090,7 @@ function crmBuildActHTML(d){
 function crmDocContext(withDiscount){
   const order=crmCollectOrder();
   const saved=order.id?crmOrders.find(o=>o.id===order.id):null;
-  const full=RadarStore.normalizeOrder({...(saved||{}),...order});
+  const full=RadarStore.normalizeOrder({...saved,...order,...crmMergeOrderContents(order,saved)});
   // Ручные суммы уважаем только в смете со скидкой (см. RadarPricing.calcEstimate).
   full.itemsTotalManual=crmManual('crmItemsTotal');
   full.orderAmountManual=crmManual('crmAmount');

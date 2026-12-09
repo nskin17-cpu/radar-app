@@ -32,20 +32,23 @@
     return [...(hasBoxes ? [boxes] : []), ...(hasChairs ? [bags, covers] : []), ...(hasLoren ? [backs] : [])];
   }
 
+  function quantity(value) {
+    if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return null;
+    const qty = Number(value);
+    return Number.isSafeInteger(qty) && qty >= 0 ? qty : null;
+  }
+
+  function actRows(items, packaging) {
+    return fields(items).map(field => ({...field, qty:quantity(packaging?.[field.key])}));
+  }
+
   function rows(items, packaging) {
-    const result = [];
-    for (const field of fields(items)) {
-      const value = packaging && packaging[field.key];
-      if (typeof value !== 'number' && typeof value !== 'string') continue;
-      const qty = Number(value);
-      if (Number.isSafeInteger(qty) && qty > 0) result.push({...field, qty});
-    }
-    return result;
+    return actRows(items, packaging).filter(row => row.qty > 0);
   }
 
   function normalize(items, packaging) {
-    return Object.fromEntries(rows(items, packaging).map(({key, qty}) => [key, qty]));
+    return Object.fromEntries(actRows(items, packaging).filter(row => row.qty !== null).map(({key, qty}) => [key, qty]));
   }
 
-  window.RadarPackaging = {fields, rows, normalize};
+  window.RadarPackaging = {fields, rows, actRows, normalize};
 })();
