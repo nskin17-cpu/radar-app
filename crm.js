@@ -1247,6 +1247,7 @@ async function crmDeleteClient(){
 async function crmSyncPresetClients(){
   if(!radarCanEdit('clients')){showToast('Нет прав на изменение клиентов','error');return}
   const preset=crmPresetClients();
+  if(!preset.length){showToast('Встроенный импорт отключён','error');return}
   const currentByName=new Set(crmClients.map(c=>String(c.name||'').trim().toLowerCase()));
   const missing=preset.filter(c=>!currentByName.has(c.name.toLowerCase()));
   if(!missing.length){showToast('Список уже загружен','success');return}
