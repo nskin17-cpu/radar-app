@@ -6,3 +6,4 @@
 .claude/
 *.local
 node_modules/
+supabase-clients-seed.sql
