@@ -1,0 +1,47 @@
+name: Проверка данных и публикация Radar
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Проверить историю на встроенные контакты
+        run: python3 scripts/check-public-data.py --range HEAD
+      - name: Подготовить только файлы приложения
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          mkdir -p _site/doc-assets
+          cp index.html offline.html migrate.html tests.html _site/
+          cp crm.js radar.js radar-*.js offline-orders.js supabase.js sw.js _site/
+          cp styles.css radar-ui.css manifest.webmanifest icon.svg icon-*.png apple-touch-icon.png _site/
+          cp doc-assets/product-photos.js doc-assets/Syne-OFL.txt _site/doc-assets/
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency: radar-pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

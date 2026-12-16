@@ -152,7 +152,7 @@ function radarApplyPerms(){
     item.style.display=visible?'':'none';
   });
   // Кнопки «добавить/изменить» в шапках страниц
-  const editable={crmNewOrderBtn:'orders',crmAddClientBtn:'clients',crmSyncClientsBtn:'clients',
+  const editable={crmNewOrderBtn:'orders',crmAddClientBtn:'clients',
                   crmAddStockBtn:'stock',ptAddPartnerBtn:'partners',ptRecalcBtn:'partners',
                   compAddBtn:'competitors',myCompanySaveBtn:'competitors'};
   Object.entries(editable).forEach(([id,area])=>{

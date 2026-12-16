@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+# Проверяем и промежуточные коммиты, даже если на вершине ветки список удалён.
+while read -r local_ref local_sha remote_ref remote_sha; do
+    case "$local_sha" in
+        *[!0]*) ;;
+        *) continue ;; # Удаление ветки
+    esac
+    range=$local_sha
+    if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+        range="$remote_sha..$local_sha"
+    fi
+    python3 scripts/check-public-data.py --range "$range"
+done

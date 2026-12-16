@@ -18,7 +18,6 @@ let crmOrders=[],crmStock=[],crmCategories=[],crmCategoriesData=[],crmActiveStoc
 let crmStockOpenGroups={};
 let crmOrderDialogDirty=false,crmOrderDialogInit=false,crmLegacyModeAtOpen=false,crmOrderInputsBound=false;
 let crmClientDropdownOpen=false;
-const CRM_CLIENTS_PRESET = [];
 const crmPricingDefaults={
   deliveryBaseCity:7200,
   deliveryPerKm:110,
@@ -495,31 +494,6 @@ function crmDeriveClientsFromOrders(){
     map[key].proDiscount=Math.max(map[key].proDiscount,Number(o.discount||0)||0);
   });
   return Object.values(map).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
-}
-function crmPresetClients(){
-  return CRM_CLIENTS_PRESET.map((c,i)=>({
-    id:`PRESET_${String(i+1).padStart(3,'0')}`,
-    name:String(c.name||'').trim(),
-    company:String(c.company||'').trim(),
-    phone:String(c.phone||'').trim(),
-    proDiscount:0
-  })).filter(c=>c.name);
-}
-function crmMergeClients(base,extra){
-  const out=crmDedupClients(base||[]);
-  const byName={};
-  out.forEach((c,idx)=>{byName[crmClientKey(c.name)]=idx});
-  (extra||[]).forEach(c=>{
-    const key=crmClientKey(c.name);
-    if(!key)return;
-    const idx=byName[key];
-    if(idx==null){byName[key]=out.length;out.push(c);return}
-    const cur=out[idx];
-    if(!cur.phone&&c.phone)cur.phone=c.phone;
-    if(!cur.company&&c.company)cur.company=c.company;
-    if((Number(cur.proDiscount)||0)<(Number(c.proDiscount)||0))cur.proDiscount=Number(c.proDiscount)||0;
-  });
-  return crmDedupClients(out);
 }
 function crmCleanItemName(name){
   return String(name||'').replace(/\s*[—-]\s*\d[\d\s]*\s*₽\s*$/,'').trim();
@@ -1243,26 +1217,6 @@ async function crmDeleteClient(){
     crmRenderClients();
     showToast('Удалено','success');
   }else showToast('Не удалось удалить','error');
-}
-async function crmSyncPresetClients(){
-  if(!radarCanEdit('clients')){showToast('Нет прав на изменение клиентов','error');return}
-  const preset=crmPresetClients();
-  if(!preset.length){showToast('Встроенный импорт отключён','error');return}
-  const currentByName=new Set(crmClients.map(c=>String(c.name||'').trim().toLowerCase()));
-  const missing=preset.filter(c=>!currentByName.has(c.name.toLowerCase()));
-  if(!missing.length){showToast('Список уже загружен','success');return}
-  let ok=0,fail=0;
-  for(const c of missing){
-    try{
-      const r=await api('addClient',{client:c});
-      if(r?.success){
-        c.id=r.id||c.id;ok++;crmClients.push(c);sbBackup('upsertClient',c);
-      }else fail++;
-    }catch{fail++}
-  }
-  crmClients=crmMergeClients(crmClients,[]);
-  crmRenderClients();
-  showToast(`Загружено клиентов: ${ok}${fail?`, ошибок: ${fail}`:''}`, fail?'error':'success');
 }
 /**
  * Пересчёт показателей клиентов.
