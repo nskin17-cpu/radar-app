@@ -35,14 +35,14 @@ if (navigator.onLine === false) {
      грузим тот же файл по адресу без версии — вёрстка остаётся на месте. -->
 <link rel="stylesheet" href="styles.css?v=20261128-wordmark" onerror="this.onerror=null;this.href='styles.css'">
 <link rel="stylesheet" href="radar-ui.css?v=20261210-issue-print" onerror="this.onerror=null;this.href='radar-ui.css'">
-<link rel="stylesheet" href="radar-glass.css?v=20261217-glass">
+<link rel="stylesheet" href="radar-glass.css?v=20261217-mobile">
 <link rel="stylesheet" href="radar-glass-form.css?v=20261217-glass">
 <link rel="stylesheet" href="radar-glass-warehouse.css?v=20261217-glass">
 <script>
 // Версия сборки. При каждом изменении CSS/JS меняйте её ЗДЕСЬ и в ?v= у всех
 // подключений ниже — иначе GitHub Pages (max-age=600) и Safari на iPhone
 // продолжат отдавать старые файлы из кеша, и правки «не появятся».
-window.RADAR_BUILD='20261217-glass';
+window.RADAR_BUILD='20261217-mobile';
 console.log('[Radar] build',window.RADAR_BUILD);
 // ── Защита от застревания на старой сборке ──────────────────────────────────
 // GitHub Pages отдаёт index.html с max-age=600, поэтому браузер какое-то время
@@ -293,7 +293,7 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
         </div>
       </div>
       <div id="crmClientsListFilterRow" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:flex-start">
-        <input id="crmClientsSearch" type="search" placeholder="Поиск: имя, компания, телефон" style="width:auto;min-width:240px">
+        <input id="crmClientsSearch" type="search" aria-label="Поиск клиентов по имени, компании или телефону" placeholder="Поиск: имя, компания, телефон" style="width:auto;min-width:240px">
         <div style="display:flex;flex-direction:column;gap:6px">
           <select id="crmClientsYear" multiple size="4" style="min-width:220px"></select>
           <div style="font-size:11px;color:var(--text3)">Фильтр списка клиентов: можно выбрать несколько лет</div>
@@ -303,11 +303,12 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
           Все годы
         </label>
       </div>
-      <div class="form-card" style="margin-bottom:12px">
+      <button type="button" class="btn btn-secondary" id="crmClientsReportToggle" aria-expanded="false" aria-controls="crmClientsRanking crmClientAnalyticsPanel" onclick="crmToggleClientReports(this)">Рейтинг и аналитика</button>
+      <div class="form-card" id="crmClientsRanking" style="margin-bottom:12px">
         <div class="page-header" style="margin-bottom:10px">
           <div>
             <div class="chart-title" style="font-size:12px;margin:0">Топ клиентов</div>
-            <div class="page-desc">Рейтинг клиентов по выбранным годам. Учитываются только `paid` и `paid_cash`.</div>
+            <div class="page-desc">Рейтинг по выбранным годам. Учитываются только оплаченные заказы.</div>
           </div>
           <button class="btn btn-sm btn-secondary" id="crmClientAnalyticsToggle" onclick="crmToggleClientAnalytics()">Открыть анализ клиентов</button>
         </div>
@@ -387,7 +388,7 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
           </div>
         </div>
       </div>
-      <div class="table-wrap">
+      <div class="table-wrap" id="crmClientsDirectory">
         <table>
           <thead><tr><th>№</th><th>Клиент</th><th>Город</th><th>Компания</th><th>Телефон</th><th>Проф. скидка</th><th>Заказов</th><th>Оборот</th><th>Выручка без доставки/сетапа</th><th>Средний чек</th><th></th></tr></thead>
           <tbody id="crmClientsTable"><tr><td colspan="11" class="loading"><div class="spinner"></div>Загрузка...</td></tr></tbody>
@@ -533,8 +534,9 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
       </div>
     </div>
 
-    <div class="modal-overlay" id="crmClientProfileModal">
+    <div class="modal-overlay" id="crmClientProfileModal" role="dialog" aria-modal="true" aria-labelledby="crmClientProfileTitle">
       <div class="modal" style="width:680px">
+        <button type="button" class="crm-profile-close" aria-label="Закрыть карточку" onclick="closeModal('crmClientProfileModal')">×</button>
         <div class="modal-title" id="crmClientProfileTitle">Карточка клиента</div>
         <div id="crmClientProfileBody"></div>
         <div class="modal-actions">
@@ -915,14 +917,13 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
     <div class="input-group"><label class="input-label" for="crmOrderBranch">Склад выдачи</label><select id="crmOrderBranch"></select></div>
     <!-- Клиент занимает всю ширину: под ним раскрывается список подсказок -->
     <div class="input-group crm-row-wide">
-      <label class="input-label">Клиент *</label>
+      <label class="input-label" for="crmClient">Клиент *</label>
       <div class="crm-client-picker">
         <div class="crm-client-picker-input">
-          <input type="search" id="crmClient" list="crmClientList" placeholder="Начните вводить имя клиента" autocomplete="off">
-          <button type="button" class="crm-client-picker-toggle" id="crmClientToggle" onclick="crmToggleClientDropdown()" title="Показать список клиентов">▼</button>
+          <input type="search" id="crmClient" role="combobox" aria-controls="crmClientDropdown" aria-expanded="false" aria-autocomplete="list" placeholder="Имя, компания или телефон" autocomplete="off">
+          <button type="button" class="crm-client-picker-toggle" id="crmClientToggle" aria-controls="crmClientDropdown" aria-expanded="false" aria-label="Список клиентов" onclick="crmToggleClientDropdown()" title="Список клиентов">▼</button>
         </div>
-        <div id="crmClientDropdown" class="crm-client-picker-dropdown" style="display:none"></div>
-        <datalist id="crmClientList"></datalist>
+        <div id="crmClientDropdown" class="crm-client-picker-dropdown" role="listbox" aria-label="Клиенты" style="display:none"></div>
       </div>
     </div>
     <div class="crm-grid-2">
@@ -1159,7 +1160,7 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
 <script src="radar-store.js?v=20261210-issue-print"></script>
 <script src="radar-gateway.js?v=20261208-packaging"></script>
 <script src="radar.js?v=20261217-privacy"></script>
-<script src="crm.js?v=20261217-glass"></script>
+<script src="crm.js?v=20261217-mobile"></script>
 <script src="radar-partners.js?v=20260912-3"></script>
 <script src="radar-partners-ui.js?v=20260912-3"></script>
 <script src="radar-warehouse.js?v=20261217-glass"></script>
@@ -1447,7 +1448,7 @@ async function radarImportMissingOrders(){
 window.addEventListener('online',radarRefreshSyncPanel);
 window.addEventListener('offline',radarRefreshSyncPanel);
 </script>
-<script src="radar-pull-refresh.js?v=20261217-glass"></script>
+<script src="radar-pull-refresh.js?v=20261217-mobile"></script>
 <script src="radar-glass.js?v=20261217-glass"></script>
 </body>
 </html>

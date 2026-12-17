@@ -246,6 +246,7 @@ function crmPositionClientDropdown(){
 function crmRenderClientDropdown(query=''){
   const dropdown=document.getElementById('crmClientDropdown');
   if(!dropdown)return;
+  document.getElementById('crmClient')?.removeAttribute('aria-activedescendant');
   const q=String(query||'').toLowerCase().trim();
   const matches=crmClients
     .filter(c=>!q||[c.name,c.company,c.phone].join(' ').toLowerCase().includes(q))
@@ -254,35 +255,79 @@ function crmRenderClientDropdown(query=''){
     dropdown.innerHTML='<div style="padding:10px 12px;font-size:12px;color:var(--text3)">Ничего не найдено</div>';
     return;
   }
-  dropdown.innerHTML=matches.map(c=>`<button type="button" class="crm-client-option" data-name="${esc(c.name)}" onclick="crmPickClient('${esc(c.name)}')"><strong>${esc(c.name)}</strong><span>${esc(c.company||'—')} ${c.phone?`· ${esc(c.phone)}`:''}</span></button>`).join('');
+  dropdown.innerHTML=matches.map((c,i)=>`<button type="button" class="crm-client-option" id="crmClientOption${i}" role="option" aria-selected="false" tabindex="-1" data-name="${esc(c.name)}"><strong>${esc(c.name)}</strong><span>${esc(c.company||'—')} ${c.phone?`· ${esc(c.phone)}`:''}</span></button>`).join('');
+  dropdown.scrollTop=0;
 }
 function crmOpenClientDropdown(forceAll){
   const input=document.getElementById('crmClient');
   const dropdown=document.getElementById('crmClientDropdown');
   const toggle=document.getElementById('crmClientToggle');
-  if(!input||!dropdown)return;
+  if(!input||input.disabled||!dropdown)return;
   crmPositionClientDropdown();
   crmRenderClientDropdown(forceAll?'':input.value);
   dropdown.style.display='block';
   crmClientDropdownOpen=true;
+  input.setAttribute('aria-expanded','true');
+  toggle?.setAttribute('aria-expanded','true');
   if(toggle)toggle.textContent='▲';
 }
 function crmCloseClientDropdown(){
+  if(!crmClientDropdownOpen)return;
+  const input=document.getElementById('crmClient');
   const dropdown=document.getElementById('crmClientDropdown');
   const toggle=document.getElementById('crmClientToggle');
   if(dropdown)dropdown.style.display='none';
   crmClientDropdownOpen=false;
+  input?.removeAttribute('aria-activedescendant');
+  input?.setAttribute('aria-expanded','false');
+  toggle?.setAttribute('aria-expanded','false');
   if(toggle)toggle.textContent='▼';
 }
 function crmToggleClientDropdown(){
   if(crmClientDropdownOpen)crmCloseClientDropdown();
-  else crmOpenClientDropdown(true);
+  else{
+    document.getElementById('crmClient')?.focus({preventScroll:true});
+    crmOpenClientDropdown(true);
+  }
 }
 function crmPickClient(name){
   const input=document.getElementById('crmClient');
-  if(input)input.value=name;
-  crmClientApplyToOrder(name);
+  if(!input||input.disabled)return;
+  input.value=name;
   crmCloseClientDropdown();
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+}
+function crmClientPickerKey(e){
+  if(e.isComposing)return;
+  if(e.key==='Escape'&&crmClientDropdownOpen){
+    e.preventDefault();
+    e.stopPropagation(); // Первый Escape закрывает только список, не окно заказа.
+    crmCloseClientDropdown();
+    return;
+  }
+  if(e.key==='Tab'){crmCloseClientDropdown();return}
+  if(!['ArrowDown','ArrowUp','Enter'].includes(e.key))return;
+  const dropdown=document.getElementById('crmClientDropdown');
+  if(e.key==='Enter'){
+    const option=dropdown.querySelector('[aria-selected="true"]');
+    if(crmClientDropdownOpen&&option){
+      e.preventDefault();
+      crmPickClient(option.dataset.name);
+    }
+    return;
+  }
+  e.preventDefault();
+  if(!crmClientDropdownOpen)crmOpenClientDropdown(false);
+  const options=Array.from(dropdown.querySelectorAll('.crm-client-option'));
+  if(!options.length)return;
+  const i=options.findIndex(option=>option.classList.contains('active'));
+  const next=e.key==='ArrowDown'?(i+1)%options.length:(i<=0?options.length-1:i-1);
+  options.forEach((option,index)=>{
+    option.classList.toggle('active',index===next);
+    option.setAttribute('aria-selected',String(index===next));
+  });
+  e.currentTarget.setAttribute('aria-activedescendant',options[next].id);
+  options[next].scrollIntoView({block:'nearest'});
 }
 function crmBindDialogInputs(){
   if(crmOrderInputsBound)return;
@@ -323,14 +368,23 @@ function crmBindDialogInputs(){
   m.addEventListener('input',()=>crmScheduleAutosave());
   m.addEventListener('change',()=>crmScheduleAutosave());
   const clientInput=document.getElementById('crmClient');
+  const clientDropdown=document.getElementById('crmClientDropdown');
   clientInput?.addEventListener('focus',()=>crmOpenClientDropdown(false));
   clientInput?.addEventListener('input',e=>crmOpenClientDropdown(false));
+  clientInput?.addEventListener('keydown',crmClientPickerKey);
   clientInput?.addEventListener('change',e=>crmClientApplyToOrder(e.target.value));
-  clientInput?.addEventListener('blur',()=>setTimeout(()=>{
-    const exact=crmClients.find(c=>c.name===clientInput.value);
-    if(exact)crmClientApplyToOrder(exact.name);
-    crmCloseClientDropdown();
-  },120));
+  // Не переводим фокус на кнопку до click. На телефоне сохраняем прокрутку списка.
+  const clientPicker=clientInput?.closest('.crm-client-picker');
+  clientPicker?.addEventListener('mousedown',e=>{
+    if(e.target.closest('.crm-client-option,#crmClientToggle'))e.preventDefault();
+  });
+  clientDropdown?.addEventListener('click',e=>{
+    const option=e.target.closest('.crm-client-option');
+    if(option)crmPickClient(option.dataset.name);
+  });
+  clientPicker?.addEventListener('focusout',e=>{
+    if(!e.currentTarget.contains(e.relatedTarget))crmCloseClientDropdown();
+  });
   window.addEventListener('resize',crmPositionClientDropdown);
 }
 function crmHandleStartDateChange(){
@@ -883,17 +937,8 @@ function crmFillClientsYearOptions(){
 }
 function crmFillClientSelect(selectedName=''){
   const input=document.getElementById('crmClient');if(!input)return;
-  const list=document.getElementById('crmClientList');
-  const sName=String(selectedName||'').trim();
-  if(list){
-    const opts=crmClients
-      .slice()
-      .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ru'))
-      .map(c=>`<option value="${esc(c.name)}">${esc(c.name)}${c.company?` — ${esc(c.company)}`:''}</option>`).join('');
-    list.innerHTML=opts;
-  }
-  input.value=sName;
-  crmRenderClientDropdown(sName);
+  input.value=String(selectedName||'').trim();
+  if(crmClientDropdownOpen)crmRenderClientDropdown(input.value);
 }
 function crmClientApplyToOrder(name){
   const c=crmClients.find(x=>x.name===name);if(!c)return;
@@ -905,17 +950,41 @@ function crmClientApplyToOrder(name){
   if(discount)discount.value=Number(c.proDiscount||0);
   crmCalcTotal();
 }
-function crmRenderClients(){
-  const t=document.getElementById('crmClientsTable');if(!t)return;
-  crmClients=crmDedupClients(crmClients);
+// На телефоне показатели нужны лишь при открытии карточки или отчёта.
+const crmCompactClients=window.matchMedia('(max-width: 989px)');
+function crmRenderClientReports(){
+  if(crmCompactClients.matches&&document.getElementById('crmClientsReportToggle')?.getAttribute('aria-expanded')!=='true')return;
   crmFillClientDashboardControls();
-  crmFillClientsYearOptions();
-  crmFillClientSelect(document.getElementById('crmClient')?.value||'');
-  const q=(document.getElementById('crmClientsSearch')?.value||'').toLowerCase().trim();
-  const list=crmClients.filter(c=>!q||[c.name,c.company,c.phone].join(' ').toLowerCase().includes(q));
   crmRenderClientsDashboard();
   if(crmClientAnalyticsOpen)crmRenderClientAnalytics();
-  if(!list.length){t.innerHTML='<tr><td colspan="11" style="text-align:center;color:var(--text3);padding:26px">Клиентов пока нет</td></tr>';return}
+}
+function crmToggleClientReports(button){
+  const open=button.getAttribute('aria-expanded')!=='true';
+  button.setAttribute('aria-expanded',String(open));
+  if(open)crmRenderClientReports();
+}
+function crmRenderClients(){
+  if(!document.getElementById('crmClientsTable'))return;
+  crmClients=crmDedupClients(crmClients);
+  crmFillClientsYearOptions();
+  crmFillClientSelect(document.getElementById('crmClient')?.value||'');
+  crmRenderClientDirectory();
+  crmRenderClientReports();
+}
+function crmRenderClientDirectory(){
+  const t=document.getElementById('crmClientsTable');if(!t)return;
+  const q=(document.getElementById('crmClientsSearch')?.value||'').toLowerCase().trim();
+  const list=crmClients.filter(c=>!q||[c.name,c.company,c.phone].join(' ').toLowerCase().includes(q));
+  if(!list.length){t.innerHTML=`<tr><td colspan="11" style="text-align:center;color:var(--text3);padding:26px">${q?'Клиенты не найдены':'Клиентов пока нет'}</td></tr>`;return}
+  if(crmCompactClients.matches){
+    t.innerHTML=list.map(c=>`<tr><td class="crm-client-compact">
+      <button type="button" class="crm-client-open" data-id="${esc(c.id)}" onclick="crmOpenClientProfile(this.dataset.id)" aria-haspopup="dialog">
+        <span>${esc(c.name)}${c.company?`<small>${esc(c.company)}</small>`:''}</span>
+        <span class="crm-client-more" aria-hidden="true">•••</span>
+      </button>
+    </td></tr>`).join('');
+    return;
+  }
   t.innerHTML=list.map((c,idx)=>{
     const m=crmClientMetrics(c,crmClientsYears,crmClientsAllYears);
     const avgCheck=m.ordersCount?Math.round(m.turnover/m.ordersCount):0;
@@ -971,7 +1040,7 @@ function crmRenderClientsDashboard(){
     tableEl.innerHTML='<tr><td colspan="7" style="text-align:center;color:var(--text3);padding:20px">Нет оплаченных заказов за выбранный период</td></tr>';
     return;
   }
-  tableEl.innerHTML=rows.map((r,idx)=>`<tr><td class="mono">${idx+1}</td><td style="font-weight:600">${esc(r.name)}</td><td>${esc(r.company||'—')}</td><td class="mono">${r.orders}</td><td class="mono">${fN(Math.round(r.turnover))}₽</td><td class="mono">${fN(Math.round(r.revenue))}₽</td><td class="mono">${r.avg?fN(r.avg)+'₽':'—'}</td></tr>`).join('');
+  tableEl.innerHTML=rows.map((r,idx)=>`<tr><td class="mono">${idx+1}</td><td style="font-weight:600">${esc(r.name)}</td><td>${esc(r.company||'—')}</td><td class="mono" data-label="Заказов">${r.orders}</td><td class="mono" data-label="Оборот">${fN(Math.round(r.turnover))}₽</td><td class="mono" data-label="Выручка">${fN(Math.round(r.revenue))}₽</td><td class="mono" data-label="Средний чек">${r.avg?fN(r.avg)+'₽':'—'}</td></tr>`).join('');
   if(window.crmClientsTopChartInst)window.crmClientsTopChartInst.destroy();
   const chartValues=rows.map(r=>metrics.length===1?crmClientMetricValue(r,metrics[0]):Math.round(crmClientCombinedScore(r,allRows,metrics)*100));
   window.crmClientsTopChartInst=new Chart(chartEl,{
@@ -1070,10 +1139,18 @@ function crmRenderClientProfile(id){
   const topItems=Object.entries(itemStats).sort((a,b)=>b[1].qty-a[1].qty||b[1].amount-a[1].amount).slice(0,3);
   const cats=Object.entries(catStats).sort((a,b)=>b[1].qty-a[1].qty||b[1].amount-a[1].amount);
   const yearsOptions=crmGetClientYears().map(y=>`<option value="${y}" ${years.includes(y)?'selected':''}>${y}</option>`).join('');
-  document.getElementById('crmClientProfileTitle').textContent=`Карточка клиента — ${c.name}`;
+  document.getElementById('crmClientProfileTitle').innerHTML=`<span>Карточка клиента — </span>${esc(c.name)}`;
+  const phone=String(c.phone||'').replace(/[^\d+]/g,'');
   document.getElementById('crmClientProfileBody').innerHTML=`
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:flex-start">
-      <select id="crmClientProfileYears" multiple size="4" style="min-width:220px">${yearsOptions}</select>
+    <div class="crm-profile-contact">
+      ${c.company?`<strong>${esc(c.company)}</strong>`:''}
+      ${phone?`<a href="tel:${phone}">${esc(c.phone)}</a>`:esc(c.phone)}
+      <div>${esc(c.city)} · Проф. скидка ${Number(c.proDiscount||0)}%</div>
+      ${c.comment?`<div class="crm-profile-note">${esc(c.comment)}</div>`:''}
+      ${radarCanEdit('clients')?`<button type="button" class="btn btn-sm btn-secondary" onclick="closeModal('crmClientProfileModal');crmOpenClientModal(crmClientProfileState.id)">Редактировать</button>`:''}
+    </div>
+    <div class="crm-profile-period" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:flex-start">
+      <select id="crmClientProfileYears" aria-label="Годы для расчёта показателей" multiple size="4" style="min-width:220px">${yearsOptions}</select>
       <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);padding:10px 12px;border:0.5px solid var(--border);border-radius:var(--radius-sm);background:var(--surface2)">
         <input type="checkbox" id="crmClientProfileAllTime" style="width:14px;height:14px" ${allTime?'checked':''}>
         Все время
@@ -1087,7 +1164,7 @@ function crmRenderClientProfile(id){
       <div class="stat-card"><div class="stat-label">Средний чек</div><div class="stat-value purple">${avgCheck?fN(avgCheck)+'₽':'—'}</div></div>
       <div class="stat-card"><div class="stat-label">Доля в выручке периода</div><div class="stat-value amber">${sharePct}%</div></div>
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+    <div class="crm-profile-products" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
       <div class="table-wrap" style="padding:12px">
         <div style="font-size:10px;color:var(--text3);letter-spacing:.5px;text-transform:uppercase;font-weight:700;margin-bottom:8px">Топ 3 изделия</div>
         ${topItems.length?topItems.map(([n,v],i)=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:0.5px solid var(--border)"><span style="font-size:12px">${i+1}. ${esc(n)}</span><span class="mono">${v.qty} шт · ${fN(Math.round(v.amount))}₽</span></div>`).join(''):'<div style="color:var(--text2);font-size:12px">Нет данных</div>'}
@@ -1126,10 +1203,12 @@ function crmRenderClientProfile(id){
   }
 }
 function crmOpenClientProfile(id){
+  if(!radarCanView('clients')||!crmClients.some(c=>c.id===id))return;
   crmClientProfileState.id=id;
   crmClientProfileState.openCats={};
   crmRenderClientProfile(id);
   openModal('crmClientProfileModal');
+  document.querySelector('#crmClientProfileModal .modal').scrollTop=0;
 }
 function crmOpenClientModal(id=''){
   const c=id?crmClients.find(x=>x.id===id):null;
@@ -3377,13 +3456,13 @@ document.getElementById('crmSearchInput')?.addEventListener('input',()=>crmRende
 document.getElementById('crmCompletionFilter')?.addEventListener('change',()=>{crmQuickFilter='all';crmRenderOrders()});
 document.getElementById('crmStatusFilter')?.addEventListener('change',()=>crmRenderOrders());
 document.getElementById('crmPaymentFilter')?.addEventListener('change',()=>crmRenderOrders());
-document.getElementById('crmClient')?.addEventListener('change',e=>crmClientApplyToOrder(e.target.value));
 document.addEventListener('click',e=>{
   const picker=document.querySelector('.crm-client-picker');
   if(!picker||picker.contains(e.target))return;
   crmCloseClientDropdown();
 });
-document.getElementById('crmClientsSearch')?.addEventListener('input',()=>crmRenderClients());
+crmCompactClients.addEventListener('change',()=>{crmRenderClientDirectory();crmRenderClientReports()});
+document.getElementById('crmClientsSearch')?.addEventListener('input',crmRenderClientDirectory);
 document.getElementById('crmClientsYear')?.addEventListener('change',e=>{crmClientsYears=Array.from(e.target.selectedOptions).map(o=>Number(o.value)).filter(Boolean);crmRenderClients()});
 document.getElementById('crmClientsYearAll')?.addEventListener('change',e=>{crmClientsAllYears=!!e.target.checked;crmRenderClients()});
 document.getElementById('crmClientsDashYears')?.addEventListener('change',()=>crmRenderClientsDashboard());

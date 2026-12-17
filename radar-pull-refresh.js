@@ -30,17 +30,19 @@
   style.textContent = `
     #radar-pull-hint {
       position:fixed;left:0;right:0;top:calc(28px + env(safe-area-inset-top,0px));pointer-events:none;
-      z-index:170;display:grid;place-items:center;--sign:-1;
-      transition:opacity .2s,transform .33s cubic-bezier(.15,.83,.26,1.22),visibility .32s;
+      z-index:170;display:grid;place-items:center;--sign:-1;contain:layout style;
+      width:min(268px,calc(100vw - 24px));margin-inline:auto;
+      transition:opacity .14s,transform .16s ease-out,visibility .16s;
     }
     #radar-pull-hint[data-edge=bottom] {--sign:1;top:auto;bottom:calc(17px + env(safe-area-inset-bottom,0px))}
-    #radar-pull-hint[data-phase=idle] {transform:translateY(calc(var(--sign) * 74px)) scale(.82);opacity:0;visibility:hidden}
+    #radar-pull-hint[data-phase=idle] {transform:translate3d(0,calc(var(--sign) * 18px),0) scale(.96);opacity:0;visibility:hidden}
+    #radar-pull-hint[data-phase=loading],#radar-pull-hint[data-resumed]:not([data-phase=idle]) {transition:none}
     #radar-pull-hint[data-phase=pull] {
       opacity:min(1,calc(var(--progress)*2.5));transition:none;
-      transform:translateY(calc(74px * var(--sign) * (1 - var(--progress)))) scale(calc(.78 + .22 * var(--progress)));
+      transform:translate3d(0,calc(74px * var(--sign) * (1 - var(--progress))),0) scale(calc(.78 + .22 * var(--progress)));
     }
     #radar-pull-hint .refresh-pill {
-      position:relative;display:flex;align-items:center;gap:10px;border-radius:32px;isolation:isolate;overflow:hidden;
+      position:relative;display:flex;align-items:center;justify-content:center;gap:10px;border-radius:32px;isolation:isolate;overflow:hidden;
       box-shadow:inset 0 1.5px 1.5px #fffe,inset 0 -1px 2px #fff8,0 4px 15px #153d8524,0 12px 40px -6px #00275a36;
       background:linear-gradient(130deg,#ffffff4a,#f8fbff1a),rgb(235 247 255/.78);color:#082047;
       -webkit-backdrop-filter:blur(19px) saturate(170%);backdrop-filter:blur(19px) saturate(170%);
@@ -50,7 +52,7 @@
       color:#fff;background:#132a4acf;box-shadow:inset 0 1px 1px #fff9,inset 0 -1px 2px #fff6,0 6px 21px #07133a3b;
     }
     #radar-pull-hint .refresh-lens {
-      position:relative;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;
+      position:relative;display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;
       color:#0064dd;background:#ffffffd9;box-shadow:inset 0 1px 2px #fff6,0 2px 6px #0f378315;
     }
     #radar-pull-hint:is([data-phase=pull],[data-phase=ready]) .refresh-lens::after {
@@ -69,19 +71,22 @@
     @media(max-width:989px) {
       #radar-pull-hint {top:calc(10px + env(safe-area-inset-top,0px))}
       #radar-pull-hint[data-edge=bottom] {bottom:calc(90px + env(safe-area-inset-bottom,0px))}
+      /* На телефоне блик и тонированное стекло без повторного размытия списка под ним. */
+      #radar-pull-hint .refresh-pill {
+        width:100%;padding-inline:10px;white-space:normal;
+        -webkit-backdrop-filter:none;backdrop-filter:none;
+        background:linear-gradient(130deg,#ffffffed,#e4f2fff2);
+      }
+      [data-theme=dark] #radar-pull-hint .refresh-pill {background:linear-gradient(130deg,#1d3c60f5,#122a4af0)}
     }
     @media(prefers-reduced-motion:no-preference) {
       #radar-pull-hint:is([data-phase=pull],[data-phase=ready]) svg {transform:rotate(calc(var(--progress) * 270deg))}
-      #radar-pull-hint[data-phase=loading] svg {animation:radar-refresh-spin .65s linear infinite}
+      #radar-pull-hint[data-phase=loading] svg {will-change:transform;animation:radar-refresh-spin .65s linear infinite}
       #radar-pull-hint[data-phase=loading] .refresh-pill::after {
         content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(110deg,transparent 35%,#fff5 50%,transparent 65%);
         animation:radar-refresh-sheen 1s linear infinite;
       }
-      #radar-pull-hint[data-phase=done] .refresh-lens {animation:radar-refresh-check .34s cubic-bezier(.2,.8,.25,1.42)}
-    }
-    @media(max-width:989px) and (prefers-reduced-motion:no-preference) {
-      html[data-radar-pull] :is(.main .page.active,body>main) {translate:0 var(--radar-pull-shift,0px)}
-      html[data-radar-pull=return] :is(.main .page.active,body>main) {transition:translate .34s cubic-bezier(.2,.85,.3,1)}
+      #radar-pull-hint[data-phase=done] .refresh-lens {animation:radar-refresh-check .22s ease-out}
     }
     @media(prefers-reduced-motion:reduce) {#radar-pull-hint {transform:none!important;transition:none}}
     @keyframes radar-refresh-spin {to {transform:rotate(360deg)}}
@@ -93,25 +98,25 @@
 
   let start = null;
   let busy = false;
-  let hideTimer, returnTimer;
+  let hideTimer, pullFrame;
   function show(phase, edge, message, progress = 1) {
-    hint.dataset.phase = phase;
-    hint.dataset.edge = edge;
-    hint.style.setProperty('--progress', progress);
-    hint.style.setProperty('--arc', (progress * 360) + 'deg');
+    if (hint.dataset.phase !== phase) hint.dataset.phase = phase;
+    if (hint.dataset.edge !== edge) hint.dataset.edge = edge;
+    if (phase === 'pull' || phase === 'ready') {
+      hint.style.setProperty('--progress', progress);
+      hint.style.setProperty('--arc', (progress * 360) + 'deg');
+    }
     if (caption.textContent !== message) caption.textContent = message;
   }
   function hide() {
     clearTimeout(hideTimer);
+    cancelAnimationFrame(pullFrame);
+    pullFrame = 0;
     start = null;
     busy = false;
+    if (hint.dataset.phase === 'idle') return;
+    delete hint.dataset.resumed;
     hint.dataset.phase = 'idle';
-    caption.textContent = '';
-    if (root.dataset.radarPull === 'pull') {
-      root.dataset.radarPull = 'return';
-      root.style.removeProperty('--radar-pull-shift');
-      returnTimer = setTimeout(() => { delete root.dataset.radarPull; }, 350);
-    }
   }
   function blocked() {
     if (document.querySelector('dialog[open], .modal-overlay.active, .sidebar.open, #notifPanel.open, .dropdown.open')) return true;
@@ -167,12 +172,15 @@
 
   function refresh(edge) {
     if (busy || blocked()) return;
+    cancelAnimationFrame(pullFrame);
+    pullFrame = 0;
     start = null;
     busy = true;
     show('loading', edge, 'Обновляем…');
     const page = activePage();
     const user = username();
-    setTimeout(() => {
+    // Один кадр для индикатора, затем сразу начинаем навигацию.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
       if (blocked() || page !== activePage() || user !== username()) return hide();
       if (page && user) {
         try {
@@ -186,7 +194,7 @@
         if (radarPullPage?.at) window.history.replaceState(rest, '');
         hide();
       }, 2500);
-    }, 420);
+    }));
   }
   window.radarRefreshPage = () => refresh('top');
 
@@ -207,6 +215,8 @@
       if (blocked() || start || busy) return;
       const isOrders = saved.page === 'warehouse' || saved.page === 'crm';
       const edge = saved.edge === 'bottom' ? 'bottom' : 'top';
+      // Продолжение того же обновления, без повторного выезда плашки.
+      hint.dataset.resumed = '';
       const finish = (phase, message) => {
         if (!sameView() || blocked()) return hide();
         show(phase, edge, message);
@@ -236,7 +246,7 @@
     if (event.touches.length !== 1 || blocked()) return;
     const target = event.target;
     if (!target.closest('.main, .mobile-header, main, .login-screen') ||
-        target.closest('input,textarea,select,button,a,label,summary,[contenteditable=true],[role=button],[role=menu],[role=listbox],.dropdown,.crm-item-drop,.crm-client-picker-dropdown,#rgOverlay,#rgDock')) return;
+        target.closest('input,textarea,select,button:not(.crm-client-open),a,label,summary,[contenteditable=true],[role=button],[role=menu],[role=listbox],.dropdown,.crm-item-drop,.crm-client-picker-dropdown,#rgOverlay,#rgDock')) return;
     const scroller = document.scrollingElement;
     let top = window.scrollY <= 1;
     let bottom = window.scrollY + window.innerHeight >= scroller.scrollHeight - 1;
@@ -248,9 +258,16 @@
     if (top || bottom) start = {x:event.touches[0].clientX, y:event.touches[0].clientY, top, bottom};
   }, {passive:true});
 
+  function drawPull() {
+    pullFrame = 0;
+    if (!start || blocked()) return hide();
+    const {edge, ready, progress} = start;
+    show(ready ? 'ready' : 'pull', edge,
+      ready ? 'Отпустите для обновления' : edge === 'bottom' ? 'Потяните вверх' : 'Потяните вниз', progress);
+  }
   document.addEventListener('touchmove', event => {
     if (!start) return;
-    if (event.touches.length !== 1 || !event.cancelable || blocked()) return hide();
+    if (event.touches.length !== 1 || !event.cancelable) return hide();
     const finger = event.touches[0];
     const dy = finger.clientY - start.y;
     const distance = Math.abs(dy);
@@ -260,13 +277,11 @@
     if (!start[edge] || dx > distance || (start.edge && start.edge !== edge)) return hide();
     event.preventDefault();
     start.edge = edge;
+    if (start.ready && distance >= threshold) return;
     start.ready = distance >= threshold;
-    const ratio = distance / threshold;
-    clearTimeout(returnTimer);
-    root.dataset.radarPull = 'pull';
-    root.style.setProperty('--radar-pull-shift', (edge === 'top' ? 1 : -1) * Math.min(89, ratio * 66) + 'px');
-    show(start.ready ? 'ready' : 'pull', edge,
-      start.ready ? 'Отпустите для обновления' : dy < 0 ? 'Потяните вверх' : 'Потяните вниз', Math.min(1, ratio));
+    start.progress = Math.min(1, distance / threshold);
+    // Координаты нужны для порога сразу. Рисуем только индикатор, максимум раз за кадр.
+    if (!pullFrame) pullFrame = requestAnimationFrame(drawPull);
   }, {passive:false});
 
   function cancel() { if (start) hide(); }
