@@ -91,6 +91,15 @@ html.rg[data-optics=matte]{--rg-glass:var(--rg-sheet);--rg-sheet-light:var(--rg-
 #rgUnfold,#rgDock{display:none}
 .rg #notifBell{position:relative;top:auto;right:auto;flex-shrink:0;width:34px;height:34px;background:var(--rg-soft);color:var(--rg-ink);border:0;box-shadow:none}
 .rg #notifBell svg{max-width:20px;max-height:20px}
+/* The notification drawer lives outside both .page and .modal. */
+.rg #notifPanel{padding-top:env(safe-area-inset-top,0px);padding-right:env(safe-area-inset-right,0px)}
+.rg #notifPanel .input-group{min-width:0;align-self:end}
+.rg #notifPanel :is(.notif-hint,.notif-runs){overflow-wrap:anywhere}
+.rg[data-theme=dark] #notifPanel [data-notif-setting]{
+  background-color:var(--surface2);color:var(--rg-ink);border-color:var(--rg-line)
+}
+.rg[data-theme=dark] #notifPanel [data-notif-setting]::placeholder{color:var(--text3);opacity:1}
+.rg[data-theme=dark] #notifPanel [data-notif-setting]:focus{border-color:var(--rg-accent)}
 .rg .lg-toolbar-group.lg-glass{--lg-glass:var(--lg-field-glass);--lg-blur:3px;--lg-glass-depth:.6;--lg-glass-bend:3.7;--lg-glass-dispersion:1.2;--lg-glass-zoom:1.075;height:44px;border-radius:26px;box-shadow:var(--rg-edge);gap:1px}
 .rg .lg-toolbar-item{cursor:pointer;min-width:36px;height:36px;padding:0;border-radius:18px}
 .rg .lg-toolbar-item svg{width:18px;height:18px;stroke-width:1.9}
@@ -209,13 +218,32 @@ html.rg[data-optics=matte]{--rg-glass:var(--rg-sheet);--rg-sheet-light:var(--rg-
  .rg #sidebar.open{transform:none;visibility:visible}
  .rg #sidebar .nav-item{min-height:42px}
  .rg #mobileOverlay.active{display:block;background:#0d205433;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
- .rg #rgDock{display:block;position:fixed;z-index:90;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));--dock-width:min(385px,calc(100vw - 28px));width:var(--dock-width);border-radius:42px}
- #rgDock .lg-tab-bar[data-icons]{--lg-tab-height:54px;--lg-tab-inset:5px;--lg-tab-width:calc((var(--dock-width) - 10px) / var(--count));--lg-tab-selected:var(--rg-accent);--lg-field-glass:#f1f9ffdc;box-shadow:0 10px 32px -5px #1627544a,0 0 2px #102f5830}
+ .rg #rgDock{
+   display:block;position:fixed;z-index:90;left:50%;transform:translateX(-50%);
+   --dock-width:min(385px,calc(100vw - 28px));width:var(--dock-width);border-radius:42px;
+   /* Only the non-interactive rim can extend into the home-indicator area. */
+   --dock-inset:5px;bottom:max(5px,calc(env(safe-area-inset-bottom,0px) - var(--dock-inset)))
+ }
+ #rgDock .lg-tab-bar[data-icons]{
+   --lg-tab-height:54px;--lg-tab-inset:var(--dock-inset);--lg-tab-width:calc((var(--dock-width) - 2 * var(--dock-inset)) / var(--count));
+   --lg-tab-selected:#004bad;--lg-field-glass:#f1f9ffdc;box-shadow:0 10px 32px -5px #1627544a,0 0 2px #102f5830;
+   --lg-tab-well:transparent;--lg-tab-selection:transparent;
+   --dock-shine:linear-gradient(150deg,#ffffffda,#ffffff18 40%,#6dbaff23 74%,#fff9);
+   --dock-edge:inset 0 1.5px 1px #fff,inset 1px 0 2px #fffd,inset -1px -1.5px 1.5px #fffe,inset 0 -3px 7px #3998f447,0 1px 2px #225dbb45,0 3px 8px #1058ab27
+ }
  #rgDock .lg-tab-bar-glass.lg-glass{--lg-blur:21px;--lg-saturate:1.65;--lg-rim-shine:.95;box-shadow:var(--rg-edge)}
  #rgDock .lg-tab-bar[data-icons] :is(.lg-tab,.lg-tab-copy){font-size:10.7px;font-weight:680;gap:2px;letter-spacing:-.15px}
  #rgDock .lg-tab-icon svg{width:23px;height:23px;stroke-width:1.94}
- #rgDock .lg-tab-bar .lg-tab-lens{--lg-glass:#1973ed1a}
- .rg[data-theme=dark] #rgDock .lg-tab-bar[data-icons]{--lg-field-glass:#0d213dd9}
+ /* Keep the moving Glisse lens and its label layer aligned during taps and drags. */
+ #rgDock .lg-tab-lens::before{background:var(--dock-shine);box-shadow:var(--dock-edge)}
+ .rg[data-optics=liquid] #rgDock .lg-tab-tint{
+   -webkit-backdrop-filter:saturate(170%) brightness(1.09);backdrop-filter:saturate(170%) brightness(1.09)
+ }
+ .rg[data-theme=dark] #rgDock .lg-tab-bar[data-icons]{
+   --lg-field-glass:#0d213dd9;--lg-tab-selected:#b2e0ff;
+   --dock-shine:linear-gradient(150deg,#d9f4ff55,#81c2ff0f 42%,#268fff24 72%,#cbf0ff52);
+   --dock-edge:inset 0 1.5px 1px #eafaffd9,inset 1px 0 1.5px #ceeeffa6,inset -1px -1.5px 1.5px #c0e8ffce,inset 0 -3px 8px #5abbff4d,0 2px 6px #020e2866
+ }
  .rg:has(dialog[open],input:focus,textarea:focus,.stock-selbar.active,.modal-overlay.active) #rgDock{visibility:hidden}
  .rg .radar-save-status{bottom:calc(88px + env(safe-area-inset-bottom))}
  .rg .page-header{min-height:54px;gap:9px;margin-bottom:16px}

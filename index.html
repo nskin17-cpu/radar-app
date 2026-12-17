@@ -35,14 +35,14 @@ if (navigator.onLine === false) {
      грузим тот же файл по адресу без версии — вёрстка остаётся на месте. -->
 <link rel="stylesheet" href="styles.css?v=20261128-wordmark" onerror="this.onerror=null;this.href='styles.css'">
 <link rel="stylesheet" href="radar-ui.css?v=20261210-issue-print" onerror="this.onerror=null;this.href='radar-ui.css'">
-<link rel="stylesheet" href="radar-glass.css?v=20261217-mobile">
+<link rel="stylesheet" href="radar-glass.css?v=20261217-dock">
 <link rel="stylesheet" href="radar-glass-form.css?v=20261217-glass">
 <link rel="stylesheet" href="radar-glass-warehouse.css?v=20261217-glass">
 <script>
 // Версия сборки. При каждом изменении CSS/JS меняйте её ЗДЕСЬ и в ?v= у всех
 // подключений ниже — иначе GitHub Pages (max-age=600) и Safari на iPhone
 // продолжат отдавать старые файлы из кеша, и правки «не появятся».
-window.RADAR_BUILD='20261217-mobile';
+window.RADAR_BUILD='20261217-dock';
 console.log('[Radar] build',window.RADAR_BUILD);
 // ── Защита от застревания на старой сборке ──────────────────────────────────
 // GitHub Pages отдаёт index.html с max-age=600, поэтому браузер какое-то время
@@ -1120,7 +1120,7 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
   <span id="notifBadge" style="display:none">0</span>
 </button>
 <div id="notifBackdrop" onclick="notifClose()"></div>
-<div id="notifPanel">
+<div id="notifPanel" inert>
   <div class="notif-head">
     <div class="notif-tabs">
       <button id="notifTab-feed" class="notif-tab active" onclick="notifSetTab('feed')">Лента</button>
@@ -1164,7 +1164,7 @@ window.SUPABASE_ANON_KEY='sb_publishable_KADg_QBYffF_knlLGQHaqw_v4FMKzhX';
 <script src="radar-partners.js?v=20260912-3"></script>
 <script src="radar-partners-ui.js?v=20260912-3"></script>
 <script src="radar-warehouse.js?v=20261217-glass"></script>
-<script src="radar-notify.js?v=20261128-ios-1"></script>
+<script src="radar-notify.js?v=20261217-dock"></script>
 <script src="radar-status.js?v=20260912-3"></script>
 <script>
 function saveSupabaseSettings(){

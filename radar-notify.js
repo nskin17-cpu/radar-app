@@ -163,7 +163,9 @@
     if (panelOpen()) closePanel(); else openPanel();
   };
   function openPanel() {
-    $('notifPanel').classList.add('open');
+    var panel = $('notifPanel');
+    panel.inert = false;
+    panel.classList.add('open');
     $('notifBackdrop').classList.add('open');
     // вкладка «Система» — только администратору
     var at = $('notifTab-admin');
@@ -172,7 +174,12 @@
     setTab(state.tab || 'feed');
   }
   function closePanel() {
-    var p = $('notifPanel'); if (p) p.classList.remove('open');
+    var p = $('notifPanel');
+    if (p) {
+      // Поле за краем экрана не должно удерживать фокус и скрывать нижнее меню.
+      p.inert = true;
+      p.classList.remove('open');
+    }
     var b = $('notifBackdrop'); if (b) b.classList.remove('open');
   }
   window.notifClose = closePanel;
