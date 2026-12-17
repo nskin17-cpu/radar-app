@@ -242,6 +242,39 @@
     return { done: done, total: total, pct: Math.round(done * 100 / total) };
   }
 
+  // Галочка по-прежнему относится к целой позиции. Для старых заказов без
+  // количества показываем число позиций, чтобы не выдавать его за штуки.
+  function checklistUnits(o, w = whGet(o)) {
+    let done = 0, total = 0;
+    for (const [index, item] of (o.items || []).entries()) {
+      const qty = Number(item.qty);
+      if (!Number.isSafeInteger(qty) || qty <= 0) {
+        return { ...checklistProgress(o, w), label: 'поз.' };
+      }
+      total += qty;
+      if (w.checklist[index]) done += qty;
+    }
+    const pct = !total ? 0 : done === total ? 100 : Math.min(99, Math.round(done * 100 / total));
+    return { done, total, pct, label: 'шт.' };
+  }
+
+  function progressBar(p) {
+    return '<div class="wh-progress" aria-hidden="true"><i style="width:' + p.pct + '%"></i></div>';
+  }
+
+  function progressLabel(p) {
+    return p.done + ' из ' + p.total + ' ' + p.label;
+  }
+
+  function productThumb(item) {
+    const photo = window.RadarDocs?.productPhoto?.(item);
+    if (typeof photo === 'string' && photo.startsWith('data:image/jpeg;base64,')) {
+      return '<img class="wh-thumb" alt="" draggable="false" loading="lazy" src="' + esc(photo) + '">';
+    }
+    return '<span class="wh-thumb wh-no-photo" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg></span>';
+  }
+
   function itemName(i) { return typeof crmGetItemDisplayName === 'function' ? crmGetItemDisplayName(i) : (i && i.name) || '—'; }
 
   // ── Рендер доски ───────────────────────────────────────────────────────────
@@ -347,7 +380,7 @@
 
   function cardHtml(o, colKey) {
     var w = whGet(o);
-    var p = checklistProgress(o, w);
+    var p = colKey === 'todo' ? checklistUnits(o, w) : null;
     var items = (o.items || []);
     var shown = items.slice(0, 3);
     var more = items.length - shown.length;
@@ -392,7 +425,7 @@
       '<div class="wh-items">' + shown.map(function (i) {
         return '<div>• ' + esc(itemName(i)) + ' ×' + esc(i.qty) + '</div>';
       }).join('') + (more > 0 ? '<div class="wh-more">ещё ' + more + ' поз.</div>' : '') + '</div>' +
-      (colKey === 'todo' && p.total ? '<div class="wh-progress-row" data-wh-progress="' + esc(o.id) + '"><div class="wh-progress"><i style="width:' + p.pct + '%"></i></div><span>' + p.done + '/' + p.total + '</span></div>' : '') +
+      (p && p.total ? '<div class="wh-progress-row" data-wh-progress="' + esc(o.id) + '" data-complete="' + (p.done === p.total) + '">' + progressBar(p) + '<span>' + progressLabel(p) + '</span></div>' : '') +
       (actions ? '<div class="wh-actions" onclick="event.stopPropagation()">' + actions + '</div>' : '') +
       '</div>';
   }
@@ -497,16 +530,23 @@
 
   /** Точечная отрисовка прогресса сборки — вместо перерисовки доски и модалки. */
   function paintProgress(o) {
-    var p = checklistProgress(o, whGet(o));
-    var row = nodeBy('data-wh-progress', o.id);
-    if (row) {
+    const p = checklistUnits(o);
+    const cnt = $('whCardProgress');
+    const label = p.total ? progressLabel(p) : '';
+    const full = p.total > 0 && p.done === p.total;
+    if (cnt) {
+      cnt.setAttribute('aria-live', 'polite');
+      cnt.textContent = label;
+      cnt.dataset.complete = full;
+    }
+    for (const row of [nodeBy('data-wh-progress', o.id), $('whCardBar')]) {
+      if (!row) continue;
+      row.dataset.complete = full;
       var bar = row.querySelector('.wh-progress i');
       if (bar) bar.style.width = p.pct + '%';
       var lbl = row.querySelector('span');
-      if (lbl) lbl.textContent = p.done + '/' + p.total;
+      if (lbl) lbl.textContent = label;
     }
-    var cnt = $('whCardProgress');
-    if (cnt) cnt.textContent = p.total ? 'Отмечено ' + p.done + ' из ' + p.total : '';
   }
 
   window.whToggleCheck = function (id, idx, checked) {
@@ -517,6 +557,10 @@
     if (checked) ch[String(idx)] = true; else delete ch[String(idx)];
     var saved = whSave(Object.assign({}, o, { wh: Object.assign({}, w, { checklist: ch }) }), o, null, { quiet: true });
     if (saved) paintProgress(saved);
+    else {
+      const input = document.querySelectorAll('#whCardItems input[type=checkbox]')[idx];
+      if (input) input.checked = !!w.checklist[idx];
+    }
   };
 
   /** «Отметить всё» — на больших заказах это десятки кликов вместо одного. */
@@ -713,6 +757,15 @@
 
   // ── Карточка заказа (клик): состав, чек-лист, комментарии, история ─────────
 
+  // Быстрый просмотр из заказов не переводит заказ в сборку автоматически.
+  window.radarOpenPicking = function (id) {
+    if (typeof radarCanView !== 'function' || !radarCanView('assembly')) return false;
+    const order = findOrder(id);
+    if (!order || !RadarConfig.warehouse.includes(order)) return false;
+    window.whOpenCard(id);
+    return true;
+  };
+
   window.whOpenCard = function (id, keepScroll) {
     var o = findOrder(id); if (!o) return;
     var w = whGet(o);
@@ -722,28 +775,35 @@
     $('whCardTitle').textContent = (o.orderNumber || o.id) + ' — ' + (colTitle ? colTitle.title : '');
 
     var dl = deliveryOf(o);
+    const warehouse = RadarConfig.warehouse;
+    const branch = warehouse.names[o.branchId || warehouse.selected];
     $('whCardMeta').innerHTML =
-      '<div class="wh-meta-line"><span>Выдача</span><strong>' + fmtDate(o.startDate) + '</strong></div>' +
-      '<div class="wh-meta-line"><span>Возврат</span><strong>' + fmtDate(o.endDate) + '</strong></div>' +
-      '<div class="wh-meta-line"><span>Получение</span><strong>' + dl.label + '</strong></div>' +
-      (dl.address ? '<div class="wh-meta-line"><span>Адрес</span><strong>' + esc(dl.address) + '</strong></div>' : '') +
-      '<div class="wh-badges" style="margin:4px 0 0">' + dueBadge(o, w) + payBadge(o) + '</div>';
+      '<div class="wh-badges">' + dueBadge(o, w) + payBadge(o) + '</div>' +
+      '<div class="wh-trip"><div class="wh-dates"><div><small>Выдача</small><strong>' + esc(fmtDate(o.startDate)) + '</strong></div>' +
+      '<span aria-hidden="true">→</span><div><small>Возврат</small><strong>' + esc(fmtDate(o.endDate)) + '</strong></div></div>' +
+      '<div class="wh-place"><strong>' + dl.label + '</strong>' +
+      (dl.address ? '<div>' + esc(dl.address) + '</div>' : '') +
+      (branch ? '<small>Склад выдачи · ' + esc(branch) + '</small>' : '') + '</div></div>';
 
     // Чек-лист сборки: интерактивен только в «Сборке»
     var interactive = edit && col === 'todo';
-    $('whCardItems').innerHTML = (o.items || []).map(function (i, ix) {
+    const items = (o.items || []).map(function (i, ix) {
       var checked = !!w.checklist[String(ix)];
+      const product = productThumb(i) + '<span class="wh-name">' + esc(itemName(i)) + '</span>' +
+        '<strong class="wh-qty">' + esc(i.qty ?? '—') + ' шт.</strong>';
       if (interactive) {
         return '<label class="wh-check"><input type="checkbox" ' + (checked ? 'checked' : '') +
-          ' onchange="whToggleCheck(\'' + esc(o.id) + '\',' + ix + ',this.checked)"> ' +
-          esc(itemName(i)) + ' ×' + esc(i.qty) + '</label>';
+          ' data-order="' + esc(o.id) + '" onchange="whToggleCheck(this.dataset.order,' + ix + ',this.checked)">' +
+          product + '</label>';
       }
-      return '<div class="wh-check wh-check-ro">' + (checked || w.state !== 'todo' ? '✓' : '○') + ' ' +
-        esc(itemName(i)) + ' ×' + esc(i.qty) + '</div>';
-    }).join('') || '<div class="wh-empty">Состав не заполнен</div>';
+      return '<div class="wh-check wh-check-ro"><span class="wh-mark">' + (checked || w.state !== 'todo' ? '✓' : '○') + '</span>' +
+        product + '</div>';
+    }).join('');
+    $('whCardItems').innerHTML = items ? '<div id="whCardBar">' + progressBar(checklistUnits(o,w)) + '</div>' + items :
+      '<div class="wh-empty">Состав не заполнен</div>';
     $('whCardItems').insertAdjacentHTML('beforeend', packagingHtml(o));
     $('whCheckAllBtn').style.display = interactive && (o.items || []).length ? '' : 'none';
-    $('whCheckAllBtn').setAttribute('onclick', 'whCheckAll(\'' + esc(o.id) + '\')');
+    $('whCheckAllBtn').onclick = function () { window.whCheckAll(o.id); };
     paintProgress(o);
 
     // История склада
@@ -958,7 +1018,7 @@
     columns: COLS, buildColumns: buildColumns, currentMonthKey: currentMonthKey, monthLabel: monthLabel,
     colOf: colOf, whGet: whGet, autoAssembly: autoAssembly, inMonth: inMonth,
     deliveryOf: deliveryOf, monthKeyOf: monthKeyOf, needsResolution: needsResolution,
-    checklistProgress: checklistProgress, WH_TO_STATUS: WH_TO_STATUS
+    checklistProgress: checklistProgress, checklistUnits: checklistUnits, WH_TO_STATUS: WH_TO_STATUS
   };
 
   // Открытие по навигации — оборачиваем switchPage поверх обёртки crm.js

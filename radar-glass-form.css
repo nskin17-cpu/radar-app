@@ -1,0 +1,219 @@
+/* Заказ. Форму и данные по-прежнему обслуживает crm.js. */
+html.rg #crmOrderModal {
+  --form-edge: rgba(255,255,255,.82);
+  --form-field: rgba(255,255,255,.68);
+  --form-solid: #f5f8fe;
+  --form-shadow: inset 0 1px 1px var(--form-edge), 0 2px 6px #19284307;
+  color: var(--rg-ink);
+  background: rgba(11,28,58,.21);
+  -webkit-backdrop-filter: blur(13px) saturate(135%);
+  backdrop-filter: blur(13px) saturate(135%);
+}
+html.rg[data-theme=dark] #crmOrderModal,
+html.rg [data-theme=dark] #crmOrderModal {
+  --form-edge: rgba(220,237,255,.17);
+  --form-field: rgba(188,216,255,.10);
+  --form-solid: #182234;
+  color-scheme: dark;
+}
+html.rg #crmOrderModal .modal {
+  font-family: Manrope,-apple-system,BlinkMacSystemFont,sans-serif;
+  color: var(--rg-ink);
+  background: var(--rg-sheet);
+  border: 1px solid var(--form-edge);
+  border-radius: 30px;
+  box-shadow: var(--form-shadow), 0 25px 100px -20px #0e234668;
+  scrollbar-width: thin;
+  scroll-padding: 16px 0 104px;
+}
+html.rg #crmOrderModal .modal-title-row {margin-bottom: 16px}
+html.rg #crmOrderModal .modal-title {
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 23px;
+  font-weight: 770;
+  letter-spacing: -.75px;
+}
+html.rg #crmOrderModal .modal-section {
+  border-color: var(--rg-line);
+  color: var(--rg-ink);
+  font-size: 16px;
+  font-weight: 730;
+  text-transform: none;
+  letter-spacing: -.38px;
+  margin: 16px 0 10px;
+}
+html.rg #crmOrderModal .input-group {min-width: 0}
+html.rg #crmOrderModal :is(.input-label,.crm-order-meta,.crm-collapse-hint) {
+  color: var(--rg-muted);
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: normal;
+}
+html.rg #crmOrderModal :is(input:not([type=hidden],[type=checkbox],[type=radio]),select,textarea) {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  min-height: 42px;
+  color: var(--rg-ink);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 570;
+  background-color: var(--form-field) !important;
+  border: 1px solid var(--rg-line) !important;
+  border-radius: 15px !important;
+  box-shadow: var(--form-shadow);
+  text-overflow: ellipsis;
+}
+html.rg #crmOrderModal :is(input,textarea)::placeholder {color: var(--rg-muted)}
+html.rg #crmOrderModal.is-readonly :is(input,select,textarea):disabled {
+  color: var(--rg-ink);
+  -webkit-text-fill-color: var(--rg-ink);
+}
+html.rg #crmOrderModal :is(input,textarea,select,button,summary):focus-visible {
+  outline: 2px solid var(--rg-accent);
+  outline-offset: 2px;
+}
+html.rg #crmOrderModal :is(.crm-item-drop,.crm-client-picker-dropdown,option) {
+  color: var(--rg-ink);
+  background: var(--form-solid);
+  border-color: var(--rg-line);
+  border-radius: 18px;
+}
+html.rg #crmOrderModal :is(.crm-item-option strong,.crm-client-option,.crm-collapse-title) {color: var(--rg-ink)}
+html.rg #crmOrderModal :is(.crm-item-option span,.crm-item-none) {color: var(--rg-muted)}
+html.rg #crmOrderModal :is(.crm-item-option,.crm-client-option):hover {background: var(--rg-soft)}
+html.rg #crmOrderModal :is(.crm-order-num,.crm-order-log) {
+  background: var(--rg-soft);
+  border-color: var(--rg-line);
+  color: var(--rg-ink);
+}
+html.rg #crmOrderModal .crm-log-row strong {color: var(--rg-ink)}
+html.rg #crmOrderModal :is(.crm-collapse,.crm-modal-close,.btn-secondary,.crm-client-picker-toggle) {
+  border: 1px solid var(--rg-line);
+  background: var(--rg-soft);
+  color: var(--rg-ink);
+  box-shadow: var(--form-shadow);
+  border-radius: 16px;
+}
+html.rg #crmOrderModal :is(.crm-modal-close,.crm-client-picker-toggle) {border-radius: 50%}
+html.rg #crmOrderModal .btn {border-radius: 24px;min-height: 38px}
+html.rg #crmOrderModal #crmAddItemBtn {color: var(--rg-accent);padding-inline: 16px}
+html.rg #crmOrderModal .modal-actions {border-color: var(--rg-line)}
+html.rg #crmOrderModal .modal-actions .btn {min-height: 45px;font-size: 15px;font-weight: 680}
+html.rg #crmOrderModal .modal-actions .btn:not(.btn-secondary) {
+  color: white;
+  background: linear-gradient(155deg,#218eff,#0067ed);
+  box-shadow: var(--form-shadow),0 6px 16px #0073ed30;
+  border-color: transparent;
+}
+html.rg #crmOrderModal #crmAmount {color: var(--rg-accent) !important}
+
+/* Не оборачиваем data-qty. Родитель поля — строка расчёта и печати. */
+html.rg #crmOrderModal #crmItemsList>div {
+  grid-template-columns: 39px 54px 39px minmax(0,1fr) minmax(87px,auto) 36px !important;
+  grid-template-areas: "cat cat cat name name remove" "minus qty plus setup price remove";
+  gap: 9px 5px !important;
+  padding: 12px !important;
+  margin-bottom: 10px !important;
+  border: 1px solid var(--rg-line);
+  border-radius: 21px;
+  background: var(--rg-soft);
+  box-shadow: var(--form-shadow);
+}
+html.rg #crmOrderModal #crmItemsList>div.has-photo {
+  grid-template-columns: 48px 39px 54px 39px minmax(0,1fr) minmax(87px,auto) 36px !important;
+  grid-template-areas: "photo cat cat cat name name remove" "photo minus qty plus setup price remove";
+}
+html.rg #crmOrderModal #crmItemsList .rg-item-photo {
+  grid-area: photo;
+  width: 100%;
+  height: 48px;
+  border-radius: 13px;
+  background: white;
+  object-fit: contain;
+}
+html.rg #crmOrderModal #crmItemsList [data-cat] {grid-area: cat !important}
+html.rg #crmOrderModal #crmItemsList .crm-item-pick {grid-area: name !important}
+html.rg #crmOrderModal #crmItemsList [data-qty-step="-1"] {grid-area: minus}
+html.rg #crmOrderModal #crmItemsList [data-qty-step="1"] {grid-area: plus}
+html.rg #crmOrderModal #crmItemsList [data-qty] {
+  grid-area: qty;
+  text-align: center;
+  padding: 0 2px !important;
+  font-size: 14px !important;
+  appearance: textfield;
+}
+html.rg #crmOrderModal [data-qty]::-webkit-inner-spin-button {appearance: none}
+html.rg #crmOrderModal #crmItemsList label {grid-area: setup;justify-content: center;color: var(--rg-ink) !important}
+html.rg #crmOrderModal #crmItemsList [data-setup] {min-height: 0;accent-color: var(--rg-accent) !important}
+html.rg #crmOrderModal #crmItemsList [data-price] {
+  grid-area: price;
+  text-align: right;
+  font-size: 14px !important;
+  font-weight: 720;
+  white-space: nowrap;
+  color: var(--rg-ink) !important;
+}
+html.rg #crmOrderModal #crmItemsList .rg-item-remove {grid-area: remove;color: var(--rg-muted) !important}
+html.rg #crmOrderModal #crmItemsList .rg-item-remove:hover {color: var(--red) !important}
+html.rg #crmOrderModal #crmItemsList :is(.rg-item-remove,[data-qty-step]) {
+  min-height: 40px;
+  border-radius: 18px;
+  border: 1px solid var(--rg-line);
+  background: var(--form-field);
+  font-size: 19px;
+  font-weight: 560;
+  color: var(--rg-accent);
+  cursor: pointer;
+  padding: 0;
+}
+html.rg #crmOrderModal #crmItemsList [data-qty-step]:active {background: var(--rg-soft)}
+html.rg #crmOrderModal.is-readonly :is(.rg-item-remove,[data-qty-step]) {visibility: hidden}
+@media (max-width: 768px) {
+  html.rg #crmOrderModal {align-items: flex-end;padding: 0}
+  /* iOS: не создаём у формы containing block для фиксированной панели. */
+  html.rg #crmOrderModal .modal {
+    width: 100% !important;
+    max-width: 100vw;
+    height: calc(100dvh - max(10px,env(safe-area-inset-top)));
+    max-height: 100dvh;
+    padding: 16px 13px calc(96px + env(safe-area-inset-bottom));
+    border-radius: 26px 26px 0 0;
+    animation: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html.rg #crmOrderModal .modal-title {font-size: 20px}
+  html.rg #crmOrderModal .modal-actions {
+    background: var(--rg-sheet);
+    box-shadow: 0 -8px 20px #0917320d;
+    -webkit-backdrop-filter: blur(22px);
+    backdrop-filter: blur(22px);
+  }
+  html.rg #crmOrderModal #crmItemsList [data-qty] {font-size: 16px !important}
+  html.rg #crmOrderModal #crmItemsList [data-name] {padding-right: 35px !important}
+}
+@media (max-width: 590px) {
+  html.rg #crmOrderModal #crmItemsList>div,
+  html.rg #crmOrderModal #crmItemsList>div.has-photo {
+    padding: 10px !important;
+    grid-template-columns: 42px minmax(48px,62px) 42px minmax(0,1fr) 42px !important;
+    grid-template-areas: "cat cat cat cat remove" "name name name name name" "minus qty plus setup setup" "price price price price price";
+  }
+  html.rg #crmOrderModal #crmItemsList>div.has-photo {
+    grid-template-areas: "photo cat cat cat remove" "name name name name name" "minus qty plus setup setup" "price price price price price";
+  }
+  html.rg #crmOrderModal #crmItemsList [data-price]:empty {display: none}
+  html.rg #crmOrderModal #crmItemsList label {justify-content: flex-end}
+  html.rg #crmOrderModal #crmItemsList .rg-item-photo {height: 42px}
+}
+@media (max-width: 430px) {
+  html.rg #crmOrderModal .crm-grid-2:has(#crmPayment) {
+    grid-template-columns: minmax(0,1fr) !important;
+    row-gap: 0 !important;
+  }
+}

@@ -503,6 +503,13 @@ function testWarehouse(){
   eq('круг объект → строка БД → объект: чек-лист',round.wh.checklist['0'],true);
   eq('wh из БД строкой JSON разбирается',S.normalizeOrder({id:'x',clientName:'x',wh:JSON.stringify(wh)}).wh.state,'assembled');
   eq('прогресс сборки',W.checklistProgress(stored,W.whGet(stored)).pct,100);
+  const mixed={items:[{qty:90},{qty:10}],wh};
+  eq('собрано штук по отметке',W.checklistUnits(mixed).done,90);
+  eq('всего штук в заказе',W.checklistUnits(mixed).total,100);
+  eq('прогресс по количеству изделий',W.checklistUnits(mixed).pct,90);
+  eq('незаконченная сборка не округляется до 100%',W.checklistUnits({items:[{qty:500},{qty:1}],wh}).pct,99);
+  eq('без количества считаем позиции',W.checklistUnits({items:[{qty:4},{}],wh}).label,'поз.');
+  eq('пустой заказ без прогресса',W.checklistUnits({items:[]}).pct,0);
 
   // Форма заказа не знает про склад — без слияния она стирала его работу
   const form={id:'w9',clientName:'Настя Иванова',items:[]};
@@ -752,7 +759,8 @@ async function testPdfText(){
 
   // ── Геометрия: ничего не выходит за поля и не наезжает на колонтитул ───────
   G('8c. Геометрия страниц (поля не съезжают)');
-  const M={left:60,right:60,top:44,bottom:46};
+  // Поля текущих шаблонов buildEstimateDoc и buildActDoc в radar-docs.js, в пунктах.
+  const M={left:54,right:54,top:32,bottom:36};
   let worst={l:1e9,r:-1e9,t:-1e9,b:1e9},outside=[],total=0;
   for(let i=1;i<=est.pages;i++){
     const page=await est.doc.getPage(i);

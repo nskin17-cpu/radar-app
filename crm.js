@@ -507,6 +507,7 @@ function crmRenderAll(){crmRenderOrders();crmRenderStats();crmRenderClients();cr
 function crmSyncQuickFilterUI(){
   const map={month:'crmMonthOrders',not_completed:'crmNotCompleted',assembly:'crmAssembly',tomorrow:'crmTomorrow'};
   Object.entries(map).forEach(([key,id])=>document.getElementById(id)?.classList.toggle('active',crmQuickFilter===key));
+  window.RadarGlass?.sync();
 }
 function crmFilteredOrders(){
   const s=document.getElementById('crmSearchInput')?.value.toLowerCase()||'';
@@ -527,7 +528,7 @@ function crmFilteredOrders(){
     return true;
   }).filter(o=>sf==='all'||o.status===sf)
   .filter(o=>pf==='all'||o.paymentStatus===pf)
-  .filter(o=>{if(!s)return true;return[o.clientName,o.clientPhone,o.deliveryAddress].join(' ').toLowerCase().includes(s)})
+  .filter(o=>{if(!s)return true;return[o.orderNumber,o.id,o.clientName,o.clientPhone,o.deliveryAddress,o.deliveryCity,o.deliveryVenue].join(' ').toLowerCase().includes(s)})
   .sort((a,b)=>(crmParseDateLocal(a.startDate)?.getTime()||0)-(crmParseDateLocal(b.startDate)?.getTime()||0));
 }
 const crmSL={preparing:'Подготовка',assembly:'Сборка',in_progress:'В работе',completed:'Выполнен'};
@@ -584,13 +585,14 @@ function crmRenderOrders(){
   crmFillYearFilterOptions();
   crmFillMonthFilterOptions();
   const orders=crmFilteredOrders();
+  if(window.RadarGlass)crmSyncQuickFilterUI();
   if(!orders.length){t.innerHTML='<tr><td colspan="10" style="text-align:center;color:var(--text3);padding:30px">Нет заказов</td></tr>';return}
   const isMobile=window.innerWidth<=768;
   const depositBg={pending:'',deposited:'#e0edff',returned:'#dff6e8',returned_comp:'#ffe5ef'};
   const depositLbl={pending:'Залог',deposited:'Внесён',returned:'Вернули',returned_comp:'Компенс.'};
   let prevMonthKey='';
   let rowIndex=0;
-  t.innerHTML=orders.map(o=>{
+  t.innerHTML=window.RadarGlass ? window.RadarGlass.rows(orders,depositLbl) : orders.map(o=>{
     rowIndex++;
     const d=crmParseDateLocal(o.startDate);
     const monthKey=d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`:'na';
@@ -1921,13 +1923,55 @@ async function crmDeleteStockItem(){
   }else{showToast('Ошибка удаления','error')}
 }
 // CRM Dialog
-function crmOpenDialog(id){
+window.crmDuplicateOrder=function(id){
+  if(!radarCanEdit('orders')){showToast('Нет прав на создание заказов','error');return false}
+  const source=crmBranchOrders().find(o=>o.id===id);
+  if(!source){showToast('Заказ не найден в выбранном филиале','error');return false}
+  if(!crmCanCloseOrderDialog())return false;
+  crmOpenDialog('',source);
+  return true;
+};
+
+// Копируем только поля для новой аренды. Цены, владелец и ставка сетапа
+// берутся из текущего каталога. Для архивного изделия сохраняем его цену.
+function crmPrefillDuplicate(source){
+  const set=(id,v)=>{if(v!=null&&v!=='')document.getElementById(id).value=v};
+  crmFillClientSelect(source.clientName);
+  set('crmPhone',source.clientPhone);
+  set('crmCompany',source.companyName);
+  set('crmStartDate',source.startDate);
+  set('crmEndDate',source.endDate);
+  set('crmDeliveryType',source.deliveryType);
+  set('crmDeliveryZone',source.deliveryZone);
+  set('crmDeliveryKm',source.deliveryKm);
+  set('crmCarryFloor',source.carryFloor);
+  set('crmDiscount',source.discount);
+  if(source.deliveryType==='delivery')crmSetAddress(source.deliveryAddress);
+  crmLegacyModeAtOpen=crmIsLegacyYearOrder();
+  crmSyncDateRange(true);
+  crmSyncLegacyMode();
+  const items=(source.items||[]).filter(i=>i.name);
+  for(const item of items){
+    const stock=(item.stockId&&crmStock.find(s=>s.id===item.stockId))||
+      crmStock.find(s=>s.name===item.name&&(!item.category||s.category===item.category));
+    const product=stock||item;
+    crmAddItemRow({name:product.name,category:product.category,price:product.price,
+      qty:item.qty,setup:item.setup});
+  }
+  if(!items.length)crmAddItemRow();
+  crmSetPackagingFields(crmGetItems(),{});
+  crmCalcTotal();
+}
+
+function crmOpenDialog(id,template=null){
   const m=document.getElementById('crmOrderModal');
+  if(id&&!crmOrders.some(o=>o.id===id))return;
+  clearTimeout(crmAutosaveTimer);
   crmBindDialogInputs();
   warehouse.options(document.getElementById('crmOrderBranch'),id?(crmOrders.find(o=>o.id===id)?.branchId||'rostov'):warehouse.selected);
   crmOrderDialogInit=true;
   crmOrderDialogDirty=false;
-  document.getElementById('crmDialogTitle').textContent=id?'Редактировать заказ':'Новый заказ';
+  document.getElementById('crmDialogTitle').textContent=id?'Редактировать заказ':template?'Копия заказа':'Новый заказ';
   document.getElementById('crmDeleteBtn').style.display=id?'inline-block':'none';
   document.getElementById('crmEstimateProBtn').style.display=id?'inline-block':'none';
   document.getElementById('crmEstimateBtn').style.display=id?'inline-block':'none';
@@ -1975,9 +2019,15 @@ function crmOpenDialog(id){
     const amEl=document.getElementById('crmAmount');if(amEl)amEl.dataset.manual='1';
     const dcEl=document.getElementById('crmDeliveryCost');if(dcEl)dcEl.dataset.manual='1';
     const scEl=document.getElementById('crmSetupCost');if(scEl)scEl.dataset.manual='1';
-    setTimeout(()=>{crmCalcTotal();const itEl2=document.getElementById('crmItemsTotal');if(itEl2)itEl2.dataset.manual='1';},100);
+    setTimeout(()=>{
+      if(document.getElementById('crmOrderId').value!==id||!m.classList.contains('active')||crmOrderDialogDirty)return;
+      crmCalcTotal();
+      const itEl2=document.getElementById('crmItemsTotal');if(itEl2)itEl2.dataset.manual='1';
+    },100);
   }else{
     document.getElementById('crmOrderId').value='';
+    document.getElementById('crmStatus').value='preparing';
+    document.getElementById('crmPayment').value='pending_confirmation';
     crmFillClientSelect('');
     crmSetAddress();
     ['crmPhone','crmCompany','crmComment'].forEach(id=>document.getElementById(id).value='');
@@ -2003,8 +2053,11 @@ function crmOpenDialog(id){
     crmSyncDepositUI();
     const dcEl2=document.getElementById('crmDeliveryCost');if(dcEl2)dcEl2.dataset.manual='';
     const scEl2=document.getElementById('crmSetupCost');if(scEl2)scEl2.dataset.manual='';
-    crmAddItemRow();
-    crmSetPackagingFields([], {});
+    if(template)crmPrefillDuplicate(template);
+    else{
+      crmAddItemRow();
+      crmSetPackagingFields([], {});
+    }
   }
   crmSyncDeliveryControls();
   document.getElementById('crmPayment').dataset.previous=document.getElementById('crmPayment').value;
@@ -2012,13 +2065,20 @@ function crmOpenDialog(id){
   crmCloseClientDropdown();
   crmPositionClientDropdown();
   crmRenderOrderMeta(id?crmOrders.find(x=>x.id===id):null);
+  if(template){
+    const meta=document.getElementById('crmOrderMeta');
+    meta.textContent='Проверьте даты и состав. Копия появится в заказах после нажатия «Сохранить».';
+    meta.style.display='block';
+  }
   crmSyncCommentBlock(true);
   crmFormAtLastSave=id?crmCollectOrder():null;
   crmOrderDialogInit=false;
-  crmAutosaveEnabled=true;
+  // Готовая копия уже содержит клиента. Не создаём заказ до явного сохранения.
+  crmAutosaveEnabled=!template;
   crmApplyOrderDialogPerms();
   try{window.RadarPartnersUI&&window.RadarPartnersUI.renderOrderBlock()}catch(e){}
   openModal('crmOrderModal');
+  m.querySelector('.modal').scrollTop=0;
 }
 
 /**
@@ -2034,6 +2094,7 @@ function crmApplyOrderDialogPerms(){
     if(el.type==='hidden')return;
     el.disabled=ro;
   });
+  m.querySelectorAll('[data-qty-step],.rg-item-remove').forEach(button=>{button.disabled=ro});
   const hideIf=(id,cond)=>{const el=document.getElementById(id);if(el&&cond)el.style.display='none'};
   if(ro){
     hideIf('crmDeleteBtn',true);
@@ -2144,6 +2205,16 @@ function crmSyncItemOwner(row){
   const box=row.querySelector('[data-owner-badge]');
   if(!inp)return;
   const name=String(inp.value||'').trim();
+  const image=row.querySelector('.rg-item-photo');
+  if(image){
+    const product=row._documentItem||crmStock.find(s=>s.name===name);
+    const uri=name&&window.RadarDocs?.productPhoto?.(product||{name});
+    const hasPhoto=typeof uri==='string'&&uri.startsWith('data:image/');
+    image.hidden=!hasPhoto;
+    row.classList.toggle('has-photo',hasPhoto);
+    if(!hasPhoto)image.removeAttribute('src');
+    else if(image.getAttribute('src')!==uri)image.src=uri;
+  }
   let pid=String(inp.dataset.itemPartner||'');
   // Снимок из сохранённого заказа переживает смену владельца на складе;
   // пересчитываем, только когда в строке поменяли изделие.
@@ -2253,8 +2324,40 @@ function crmAddItemRow(item={name:'',qty:'1',category:'',price:0,setup:true}){
   const initPrice=legacy?0:(Number(item.price)||Number(stockItem?.price)||0);
   const initRate=Number(stockItem?.setupRate)||0;
   const setupChecked=item.setup!==false?'checked':'';
-  row.innerHTML=`<select data-cat style="padding:6px 24px 6px 8px;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--radius-sm)"><option value="">Категория</option>${catOpts}</select><div class="crm-item-pick"><input type="text" data-name value="${esc(item.name||'')}" placeholder="Изделие — начните вводить" autocomplete="off" data-item-price="${initPrice}" data-item-rate="${initRate}" style="width:100%;padding:6px 8px;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--radius-sm)"><span class="pt-row-badge" data-owner-badge></span><div class="crm-item-drop" data-item-drop style="display:none"></div></div><input type="number" data-qty value="${item.qty||1}" min="1" style="padding:6px;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--radius-sm)"><label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap"><input type="checkbox" data-setup ${setupChecked} style="width:14px;height:14px;cursor:pointer;accent-color:var(--blue);flex-shrink:0">Сетап<span data-rate-display style="color:var(--blue);font-size:10px;font-weight:600">${initRate>0?' '+initRate+'₽':''}</span></label><span data-price style="font-size:11px;color:var(--text2)">${initPrice?initPrice+'₽':''}</span><span onclick="crmOrderDialogDirty=true;this.parentElement.remove();crmClearDerivedManual('items');crmCalcTotal()" style="cursor:pointer;text-align:center;color:var(--red)">✕</span>`;
+  row.innerHTML=`<select data-cat aria-label="Категория изделия" style="padding:6px 24px 6px 8px;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--radius-sm)"><option value="">Категория</option>${catOpts}</select><div class="crm-item-pick"><input type="text" data-name aria-label="Изделие" value="${esc(item.name||'')}" placeholder="Изделие — начните вводить" autocomplete="off" data-item-price="${initPrice}" data-item-rate="${initRate}" style="width:100%;padding:6px 8px;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--radius-sm)"><span class="pt-row-badge" data-owner-badge></span><div class="crm-item-drop" data-item-drop style="display:none"></div></div><input type="number" data-qty aria-label="Количество, шт." inputmode="numeric" value="${esc(String(item.qty||1))}" min="1" style="padding:6px;font-size:12px;border:0.5px solid var(--border2);border-radius:var(--radius-sm)"><label style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2);cursor:pointer;white-space:nowrap"><input type="checkbox" data-setup ${setupChecked} style="width:14px;height:14px;cursor:pointer;accent-color:var(--blue);flex-shrink:0">Сетап<span data-rate-display style="color:var(--blue);font-size:10px;font-weight:600">${initRate>0?' '+initRate+'₽':''}</span></label><span data-price style="font-size:11px;color:var(--text2)">${initPrice?initPrice+'₽':''}</span><button type="button" class="rg-item-remove" aria-label="Удалить изделие" style="border:0;background:none;cursor:pointer;text-align:center;color:var(--red)">✕</button>`;
   const catSel=row.querySelector('[data-cat]'),nameInp=row.querySelector('[data-name]'),qtyInp=row.querySelector('[data-qty]');
+  const remove=row.querySelector('.rg-item-remove');
+  remove.addEventListener('click',()=>{
+    if(!radarCanEdit('orders'))return;
+    crmOrderDialogDirty=true;
+    row.remove();
+    crmClearDerivedManual('items');
+    crmCalcTotal();
+  });
+  if(document.documentElement.classList.contains('rg')){
+    // Количество остаётся прямым потомком строки для crmGetItems и расчёта сумм.
+    const photo=document.createElement('img');
+    photo.className='rg-item-photo';
+    photo.alt='';
+    photo.hidden=true;
+    photo.decoding='async';
+    row.appendChild(photo);
+    for(const step of [-1,1]){
+      const button=document.createElement('button');
+      button.type='button';
+      button.dataset.qtyStep=String(step);
+      button.textContent=step<0?'−':'+';
+      button.setAttribute('aria-label',step<0?'Уменьшить количество':'Увеличить количество');
+      button.addEventListener('click',()=>{
+        if(qtyInp.disabled||!radarCanEdit('orders'))return;
+        const qty=Number(qtyInp.value);
+        if(step<0&&qty<=1)return;
+        qtyInp.value=String(Math.max(1,qty+step));
+        qtyInp.dispatchEvent(new Event('input',{bubbles:true}));
+      });
+      if(step<0)qtyInp.before(button);else qtyInp.after(button);
+    }
+  }
   if(item.category && catSel.value!==item.category)catSel.add(new Option(item.category,item.category,true,true));
   if(item.qty===0)qtyInp.value='0';
   catSel.addEventListener('change',()=>{
